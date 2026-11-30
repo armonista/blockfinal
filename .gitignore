@@ -1,0 +1,14 @@
+node_modules/
+.env
+.env.*
+!.env.example
+**/dist/
+**/artifacts/
+**/cache/
+circuits/build/*
+!circuits/build/.gitkeep
+*.ptau
+*.zkey
+.DS_Store
+server/data/aarogyan.sqlite
+server/data/aarogyan.sqlite-*

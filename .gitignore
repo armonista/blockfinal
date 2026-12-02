@@ -1,27 +1,14 @@
-# Dependencies (NEVER commit these)
 node_modules/
-.pnpm-store/
-
-# Noir / ZK Build Artifacts
-circuits/target/
-Prover.toml
-Verifier.toml
-
-# Hardhat & Smart Contract Artifacts
-contracts/artifacts/
-contracts/cache/
-contracts/typechain-types/
-
-# Vite Frontend Build
-web/dist/
-web/.vite/
-
-# Environment Variables & Secrets (CRITICAL)
 .env
-.env.local
-*.pem
-
-# IDE & OS Files
+.env.*
+!.env.example
+**/dist/
+**/artifacts/
+**/cache/
+circuits/build/*
+!circuits/build/.gitkeep
+*.ptau
+*.zkey
 .DS_Store
-.vscode/
-.idea/
+server/data/aarogyan.sqlite
+server/data/aarogyan.sqlite-*

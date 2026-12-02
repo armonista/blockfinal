@@ -1,6 +1,6 @@
 # Persistent database and RBAC
 
-BlindMatch now stores non-PHI platform state in `server/data/blindmatch.sqlite` using SQLite via sql.js.
+AAROGYAN stores non-PHI platform state in `server/data/aarogyan.sqlite` using SQLite via sql.js.
 
 Persisted tables: organizations, users, trials, credential status metadata, anonymous matches and audit events. One-time QR handoffs remain memory-only and expire after 10 minutes so the full clinical credential is not written to the central database.
 
@@ -8,9 +8,9 @@ Raw patient clinical fields are **not** stored in the credentials table. They ex
 
 ## Seeded demo logins
 
-- Admin: `admin@blindmatch.local` / `Admin@123`
-- Hospital: `hospital@blindmatch.local` / `Hospital@123`
-- Researcher: `researcher@blindmatch.local` / `Research@123`
+- Admin: `admin@aarogyan.local` / `Admin@123`
+- Hospital: `hospital@aarogyan.local` / `Hospital@123`
+- Researcher: `researcher@aarogyan.local` / `Research@123`
 
 Change these for any non-demo environment.
 

@@ -31,91 +31,95 @@ Privacy-preserving decentralized clinical-trial recruitment prototype using sign
 - Optional: `sqlite3` CLI for manual database inspection
 - Optional: `cloudflared` for HTTPS mobile Patient Wallet testing
 
-`requirements.txt` is included for submission systems that expect the filename; BlindMatch has no required Python packages.
+`requirements.txt` is included for submission systems that expect the filename; AAROGYAN has no required Python packages.
 
-## Clean installation — Windows
+## How to run — step by step (Windows PowerShell)
+
+Run these in order. Steps 1–3 are one-time setup; steps 4–6 need three separate terminals left open while you use the app.
+
+**1. Install and configure (one terminal, from the repository root)**
 
 ```powershell
-cd "C:\Babar Data\Projects\BlindMatch-2.0"
+cd "E:\Aarogyan"
 npm install
 npm run setup:env
-```
-
-The generated `server/.env` uses a dedicated database outside the project:
-
-```env
-Database stored automatically at server/data/blindmatch.sqlite
-```
-
-Initialize/check it:
-
-```powershell
 npm run db:init
 npm run db:status
 ```
 
-### Optional SQLite CLI
+This creates `server/.env` and the app `.env` files (safe to re-run — it never overwrites an existing file) and initializes the persistent SQLite database at `server/data/aarogyan.sqlite`.
 
-BlindMatch itself does not require `sqlite3.exe` because the application uses `sql.js`. For manual inspection on Windows you may install the SQLite CLI, then use:
-
-```powershell
-sqlite3 "server/data/blindmatch.sqlite"
-```
-
-See `docs/SQLITE.md` for installation and safe inspection instructions.
-
-## ZK build
+**2. Build the ZK circuit (same terminal)**
 
 ```powershell
 npm run zk:build
 ```
 
-Successful output ends with:
+Wait for the final line:
 
 ```text
 [8/8] ZK build complete.
 ```
 
-Artifacts are copied to the Patient Wallet and the Solidity verifier is generated automatically.
+This generates the proving/verification artifacts and writes `contracts/contracts/Groth16Verifier.sol`, so it must run before compiling/deploying the contracts.
 
-## Blockchain
-
-Terminal 1:
+**3. Start the local blockchain — Terminal 1 (leave running)**
 
 ```powershell
 npm run chain
 ```
 
-Terminal 2:
+**4. Compile and deploy the contracts — Terminal 2**
 
 ```powershell
 npm run chain:compile
 npm run chain:deploy
 ```
 
-Copy the printed `MATCH_REGISTRY_ADDRESS` into `server/.env`.
+Copy the printed `MATCH_REGISTRY_ADDRESS=0x...` value into `server/.env` (it already matches the default deployment on a fresh chain, but re-copy it if the address differs or `server/.env` is new).
 
-## Start all portals
-
-Terminal 3:
+**5. Start the API and all four portals — Terminal 3 (leave running)**
 
 ```powershell
 npm run dev
 ```
 
+This starts the API (port 4000) and the Admin, Hospital, Patient, and Researcher apps together.
+
+**6. Open the apps and sign in**
+
+| Portal | URL |
+|---|---|
+| Admin / Trust Registry | http://localhost:5176 |
+| Hospital Issuer | http://localhost:5175 |
+| Patient Privacy Wallet | http://localhost:5174 |
+| Research Organization | http://localhost:5173 |
+
+Sign in to each with the matching [demo account](#demo-accounts). For the real end-to-end flow: sign in to Hospital and issue a credential → copy its transfer code or scan its QR from the Patient Wallet → claim it → pick a matching trial → "Check & prove locally" → "Submit anonymous proof" → check the match appears in the Researcher portal.
+
+### Optional SQLite CLI
+
+AAROGYAN itself does not require `sqlite3.exe` because the application uses `sql.js`. For manual inspection on Windows you may install the SQLite CLI, then use:
+
+```powershell
+sqlite3 "server/data/aarogyan.sqlite"
+```
+
+See `docs/SQLITE.md` for installation and safe inspection instructions.
+
 ## Demo accounts
 
 ```text
 ADMIN
-admin@blindmatch.local
+admin@aarogyan.local
 Admin@123
 
 HOSPITAL
-hospital@blindmatch.local
+hospital@aarogyan.local
 Hospital@123
 
 RESEARCHER
-researcher@blindmatch.local
+researcher@aarogyan.local
 Research@123
 ```
 
@@ -155,7 +159,7 @@ C:\Cloudflared\cloudflared.exe
 Test it directly from PowerShell:
 & "C:\Cloudflared\cloudflared.exe" --version
 
-If that returns a version number, start your BlindMatch tunnel with:
+If that returns a version number, start your AAROGYAN tunnel with:
 & "C:\Cloudflared\cloudflared.exe" tunnel --url http://localhost:5174
 
 You should then get a temporary address similar to:

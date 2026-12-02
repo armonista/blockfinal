@@ -18,7 +18,7 @@ npm install
 
 No separate SQLite installation is required. BlindMatch uses `sql.js`, which is installed by npm and writes the persistent database to:
 
-`server/data/blindmatch.sqlite`
+`server/data/aarogyan.sqlite`
 
 A tool such as DB Browser for SQLite is optional if you want to inspect the database manually.
 

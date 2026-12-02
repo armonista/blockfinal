@@ -2,7 +2,7 @@
 
 ## Embedded project-local database
 
-SQLite is embedded and requires no independent database server. The database file is automatically created at `server/data/blindmatch.sqlite` within this project. It is ignored by Git. Keep this folder when moving your data and back it up before replacing the project. `DATABASE_PATH` is intentionally not used.
+SQLite is embedded and requires no independent database server. The database file is automatically created at `server/data/aarogyan.sqlite` within this project. It is ignored by Git. Keep this folder when moving your data and back it up before replacing the project. `DATABASE_PATH` is intentionally not used.
 
 ## Initialize and check
 
@@ -44,7 +44,7 @@ sqlite3 --version
 To inspect BlindMatch:
 
 ```powershell
-sqlite3 "server/data/blindmatch.sqlite"
+sqlite3 "server/data/aarogyan.sqlite"
 ```
 
 Useful commands inside SQLite:

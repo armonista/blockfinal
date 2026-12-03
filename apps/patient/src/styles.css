@@ -1,6 +1,386 @@
-:root{font-family:Inter,ui-sans-serif,system-ui;color:#11272a;background:#eef6f4}*{box-sizing:border-box}body{margin:0}.shell{max-width:980px;margin:auto;padding:32px}.hero{position:relative;padding:34px;border-radius:28px;background:linear-gradient(135deg,#0b4f55,#163a4d);color:#fff;box-shadow:0 18px 50px #123b481f}.hero h1{font-size:42px;margin:6px 0}.hero p{max-width:660px;color:#d8eeee}.eyebrow{font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}.badge{position:absolute;right:24px;top:24px;padding:8px 12px;border-radius:999px;font-size:12px;font-weight:800}.badge.secure{background:#d8f8e7;color:#155f3a}.badge.demo{background:#fff3cf;color:#7b5d00}.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:20px}.card,.status{background:#fff;border:1px solid #d8e7e3;border-radius:20px;padding:22px;box-shadow:0 10px 30px #173c4610}.card h2{margin-top:0}.muted{color:#617b7d}button{border:1px solid #bad3cc;background:#f7fbfa;color:#153f42;border-radius:12px;padding:11px 14px;font-weight:750;cursor:pointer;margin:4px 6px 4px 0}.primary{background:#0b5a5e;color:#fff;border-color:#0b5a5e;width:100%;margin-top:16px}.actions{display:flex}.card label{display:grid;gap:7px;margin:14px 0;font-size:13px;font-weight:800}input,select{padding:11px;border-radius:10px;border:1px solid #c7d8d4;font:inherit}.credential,.criteria{display:grid;gap:7px;padding:12px;border-radius:12px;background:#f1f8f6;font-size:13px}.criteria{grid-template-columns:repeat(3,1fr);text-align:center}.status{margin-top:20px}.status p{margin-bottom:0}@media(max-width:760px){.shell{padding:16px}.grid{grid-template-columns:1fr}.hero h1{font-size:34px}.badge{position:static;display:inline-block;margin-top:10px}.criteria{grid-template-columns:1fr}}
-textarea{padding:11px;border-radius:10px;border:1px solid #c7d8d4;font:inherit;resize:vertical}.scanner{display:grid;gap:8px;margin:12px 0;padding:10px;background:#0d2528;border-radius:14px}.scanner video{width:100%;max-height:300px;object-fit:cover;border-radius:10px;background:#000}
-.scanner #aarogyan-qr-reader{width:100%;overflow:hidden;border-radius:10px;background:#000;color:#fff}
-.scanner #aarogyan-qr-reader video{width:100%!important;border-radius:10px}
-.scanner #aarogyan-qr-reader img{max-width:100%}
-.scannerHelp{margin:0;color:#d8eeee;font-size:12px;line-height:1.45}
+@import "../../shared/tokens.css";
+
+:root {
+  --portal-accent: var(--accent-cyan);
+  --portal-accent-text: var(--accent-cyan);
+  --portal-accent-soft: rgba(0, 240, 255, 0.14);
+  --portal-accent-border: rgba(0, 240, 255, 0.45);
+}
+
+.patient-nav-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.patient-nav-pill {
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  color: var(--on-surface-variant);
+  border: 1px solid transparent;
+}
+
+.patient-nav-pill--active {
+  background: var(--surface-high);
+  border-color: rgba(0, 240, 255, 0.5);
+  color: var(--primary);
+}
+
+/* Sign-in / Onboarding Split */
+.patient-signin-grid {
+  display: grid;
+  grid-template-columns: 7fr 5fr;
+  gap: 32px;
+  align-items: start;
+}
+
+.patient-story-col {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.patient-wallet-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.display-hero {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(32px, 4.4vw, 50px);
+  font-weight: 700;
+  line-height: 1.07;
+  letter-spacing: -0.025em;
+  color: var(--on-surface);
+}
+
+.hero-diagram-card {
+  position: relative;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--outline-variant);
+  background: var(--surface-lowest);
+}
+
+.scan-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(0, 240, 255, 0.03) 0px,
+    rgba(0, 240, 255, 0.03) 1px,
+    transparent 1px,
+    transparent 4px
+  );
+}
+
+.hero-diagram-footer {
+  padding: 10px 14px;
+  border-top: 1px solid var(--outline-variant);
+  background: rgba(6, 9, 17, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.journey-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.journey-step {
+  padding: 15px 16px;
+  border-radius: var(--radius-md);
+  background: rgba(22, 30, 49, 0.8);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--outline-variant);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.journey-step--active {
+  border-color: rgba(0, 240, 255, 0.5);
+}
+
+.journey-step h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--on-surface);
+}
+
+.journey-step p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--on-surface-variant);
+}
+
+/* Vault / Active Workspace */
+.patient-vault-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  gap: 24px;
+  align-items: start;
+}
+
+.vault-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.trust-banner {
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--surface-container);
+  border: 1px solid rgba(0, 240, 255, 0.42);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.trust-shield-box {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(0, 240, 255, 0.45);
+  background: var(--surface-lowest);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.quick-action-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.quick-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 74px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease-state), border-color 120ms var(--ease-state);
+}
+
+.quick-tile--primary {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  border: 1px solid rgba(0, 240, 255, 0.7);
+}
+
+.quick-tile--primary:hover {
+  background: var(--primary);
+}
+
+.quick-tile--secondary {
+  background: var(--surface-high);
+  color: var(--on-surface);
+  border: 1px solid var(--outline-variant);
+}
+
+.quick-tile--secondary:hover {
+  border-color: rgba(0, 240, 255, 0.6);
+  background: var(--surface-bright);
+}
+
+/* QR Scanner Container */
+.scanner-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-lowest);
+  border: 1px solid rgba(0, 240, 255, 0.5);
+}
+
+.scanner-box #aarogyan-qr-reader {
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: #000000;
+  color: #ffffff;
+}
+
+.scanner-box #aarogyan-qr-reader video {
+  width: 100% !important;
+  max-height: 300px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+}
+
+.scanner-box #aarogyan-qr-reader img {
+  max-width: 100%;
+}
+
+/* Sealed Credential Card */
+.credential-attrs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cred-attr {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-lowest);
+  border: 1px solid var(--outline-variant);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cred-attr-k {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  color: var(--on-surface-variant);
+}
+
+.cred-attr-v {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--on-surface);
+  word-break: break-word;
+}
+
+.criteria-pills {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.criteria-pill {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-lowest);
+  border: 1px solid var(--outline-variant);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* Local ZK Progress Box */
+.proof-progress-box {
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-lowest);
+  border: 1px solid var(--outline-variant);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.proof-progress-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.proof-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--surface-high);
+  overflow: hidden;
+}
+
+.proof-bar {
+  height: 100%;
+  background: var(--accent-lime);
+  transition: width 260ms var(--ease-state), background-color 200ms ease;
+}
+
+.proof-bar--error {
+  background: var(--error);
+}
+
+/* Mobile Bottom Nav */
+.mobile-bottom-nav {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .patient-nav-pills {
+    display: none;
+  }
+
+  .patient-signin-grid,
+  .patient-vault-grid {
+    grid-template-columns: 1fr;
+  }
+
+  /* Put Wallet Unlock & Scan first on mobile so users don't scroll past hero */
+  .patient-wallet-col {
+    order: -1;
+  }
+
+  .page-main {
+    padding-bottom: 88px;
+  }
+
+  .mobile-bottom-nav {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 30;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    padding: 8px 12px;
+    background: rgba(6, 9, 17, 0.96);
+    backdrop-filter: blur(12px);
+    border-top: 1px solid var(--outline-variant);
+  }
+
+  .mobile-nav-btn {
+    border: 0;
+    background: transparent;
+    color: var(--on-surface-variant);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 6px 4px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    cursor: pointer;
+  }
+
+  .mobile-nav-btn--active {
+    color: var(--accent-cyan);
+  }
+}
+
+@media (max-width: 540px) {
+  .journey-grid,
+  .criteria-pills,
+  .credential-attrs {
+    grid-template-columns: 1fr;
+  }
+}

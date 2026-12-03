@@ -45,3 +45,5 @@ export function requireApprovedRole(role, orgType) {
     next();
   }];
 }
+
+export function patientSession(id){const user={userId:id,role:'PATIENT'};return {user,token:jwt.sign(user,secret(),{expiresIn:'1h',issuer:'aarogyan-api'})};}

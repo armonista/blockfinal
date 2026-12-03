@@ -1,3 +1,4 @@
+import Cohort from './Cohort.jsx';
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import QRCode from 'qrcode';
@@ -384,7 +385,7 @@ function App() {
         </div>
       </header>
 
-      <main className="page-main">
+      <main className="page-main"><Cohort token={token}/>
         {hospital && (
           <section className="hospital-identity-bar" aria-label="Authorized hospital identity">
             <div className="hospital-identity-meta">

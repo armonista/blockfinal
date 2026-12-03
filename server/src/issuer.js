@@ -2,7 +2,7 @@ import { Wallet, keccak256, toUtf8Bytes } from 'ethers';
 import { extractCredentialSlots } from '../../apps/shared/criteria.js';
 import { registerCredentialMetadata } from './credentialStore.js';
 import { computeCredentialCommitmentV2 } from './zkPoseidon.js';
-import { audit } from './database.js';
+import { audit, atomic } from './database.js';
 
 const issuer = new Wallet('0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d');
 export const baseHospital = {
@@ -64,7 +64,7 @@ export function canonicalCredentialSubject(subject) {
   return JSON.stringify(data);
 }
 
-async function signCredentialSubject(subject, expiresAt, org, actor) {
+async function signCredentialSubject(subject, expiresAt, org, actor, delivery) {
   const payload = canonicalCredentialSubject(subject);
   const payloadHash = keccak256(toUtf8Bytes(payload));
   const signature = await issuer.signMessage(payloadHash);
@@ -94,7 +94,7 @@ async function signCredentialSubject(subject, expiresAt, org, actor) {
     },
   };
   const commitment = await computeCredentialCommitmentV2(subject);
-  await registerCredentialMetadata({
+  const metadata = {
     credentialId: subject.credentialId,
     organizationId: org.id,
     issuerHospitalId: hospital.hospitalId,
@@ -106,7 +106,10 @@ async function signCredentialSubject(subject, expiresAt, org, actor) {
     issuedAt: now,
     expiresAt,
     status: 'ACTIVE',
-  });
+  };
+  atomic(() => {
+  registerCredentialMetadata(metadata);
+  if (delivery) delivery(vc);
   audit('CREDENTIAL_ISSUED', actor, {
     credentialId: subject.credentialId,
     issuerName: hospital.name,
@@ -114,10 +117,11 @@ async function signCredentialSubject(subject, expiresAt, org, actor) {
     presentMask: subject.presentMask,
     expiresAt,
   });
+  });
   return vc;
 }
 
-export async function issueHospitalCredential(input, org, actor) {
+export async function issueHospitalCredential(input, org, actor, delivery) {
   const credentialId = `BMVC-${new Date().getUTCFullYear()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
   const salt = String(BigInt('0x' + Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('hex')));
   const glucose = Number(input.fastingGlucoseMgDl ?? input.biomarker);
@@ -148,7 +152,7 @@ export async function issueHospitalCredential(input, org, actor) {
   const { presentMask } = extractCredentialSlots(draftSubject);
   const subject = { ...draftSubject, presentMask };
   const expiresAt = new Date(Date.now() + Number(input.validityDays || 365) * 86400000).toISOString();
-  return signCredentialSubject(subject, expiresAt, org, actor);
+  return signCredentialSubject(subject, expiresAt, org, actor, delivery);
 }
 
 export async function issueDemoCredential(subject = {}) {

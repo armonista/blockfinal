@@ -1,3 +1,4 @@
+import invitationRoutes from './invitations.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -28,8 +29,8 @@ import { submitProofOnChain, submitProofV2OnChain } from './chain.js';
 import { createCredentialHandoff, claimCredentialHandoff } from './handoffStore.js';
 import { computeRulesCommitment } from './zkPoseidon.js';
 import adminRoutes from './routes/admin.js';
-import { login, requireApprovedRole, requireAuth } from './auth.js';
-import { run, all, audit, dbPath } from './database.js';
+import { login, requireApprovedRole, requireAuth, requireRole } from './auth.js';
+import { run, all, get, audit, dbPath } from './database.js';
 
 const app = express();
 app.use(helmet());
@@ -135,6 +136,7 @@ app.post('/api/auth/login', async (req, res, next) => {
 
 app.get('/api/auth/me', requireAuth, (req, res) => res.json({ user: req.user }));
 app.use('/api/admin', adminRoutes);
+app.use('/api', invitationRoutes);
 app.get('/api/health', (_req, res) =>
   res.json({ ok: true, service: 'aarogyan-api', demoMode: config.demoMode, database: dbPath() })
 );
@@ -171,13 +173,15 @@ app.post('/api/hospital/credentials', ...hospitalGuard, async (req, res, next) =
 });
 
 app.post('/api/hospital/handoffs/:token/claim', (req, res) => {
+  return res.status(410).json({error:'Legacy bearer handoff disabled; use patient invitations'});
+  /*
   const credential = claimCredentialHandoff(req.params.token);
   if (!credential) {
     return res
       .status(404)
       .json({ error: 'QR handoff expired, already used, or invalid. Ask the hospital to issue/show a new QR.' });
   }
-  res.json(credential);
+  res.json(credential); */
 });
 
 app.post('/api/hospital/credentials/:id/revoke', ...hospitalGuard, async (req, res, next) => {
@@ -196,6 +200,7 @@ app.get('/api/credentials/:id/status', async (req, res, next) => {
     const item = await getCredentialMetadata(req.params.id);
     if (!item) return res.status(404).json({ error: 'Credential not found' });
     res.json({
+      payloadHash: item.payloadHash,
       credentialId: item.credentialId,
       status: item.status,
       credentialSchemaVersion: item.credentialSchemaVersion,
@@ -301,13 +306,15 @@ app.post('/api/issuer/demo-credential', async (req, res, next) => {
   }
 });
 
-app.post('/api/matches/verify', async (req, res, next) => {
+app.post('/api/matches/verify', ...requireRole('PATIENT'), async (req, res, next) => {
   try {
     const body = matchSchema.parse(req.body);
+    if (!get('SELECT id FROM invitations WHERE account=? AND credential=? AND status=?',[req.user.userId,body.credentialId || "","CLAIMED"])) return res.status(403).json({error:"Credential not claimed by this account"});
     const trial = await getTrial(body.trialId);
     if (!trial) return res.status(404).json({ error: 'Trial not found' });
 
     const credStatus = body.credentialId ? await getCredentialMetadata(body.credentialId) : null;
+    if (!body.credentialId) return res.status(400).json({error:"Registered credential required"});
     if (body.credentialId) {
       if (!credStatus) return res.status(400).json({ error: 'Credential is not registered by an approved hospital' });
       if (credStatus.status !== 'ACTIVE') return res.status(400).json({ error: `Credential status is ${credStatus.status}` });
@@ -472,7 +479,7 @@ app.post('/api/matches/verify', async (req, res, next) => {
         trialRevision: rev.revision,
         criteriaHash,
         rulesCommitment: expectedRulesCommitment,
-        eligibilityStatus,
+        eligibilityStatus: 'DEMO_ONLY',
         schemaVersion: 2,
         ephemeralPatient: body.ephemeralPatient,
         credentialCommitment: body.publicSignals[0],
@@ -544,9 +551,9 @@ app.get('/api/matches', ...researcherGuard, (req, res) => {
   const trialId = req.query.trialId ? Number(req.query.trialId) : null;
   const rows = all(
     trialId
-      ? 'SELECT * FROM matches WHERE trial_id=? ORDER BY verified_at DESC'
-      : 'SELECT * FROM matches ORDER BY verified_at DESC',
-    trialId ? [trialId] : []
+      ? 'SELECT m.* FROM matches m JOIN trials t ON t.id=m.trial_id WHERE m.trial_id=? AND t.organization_id=? ORDER BY verified_at DESC'
+      : 'SELECT m.* FROM matches m JOIN trials t ON t.id=m.trial_id WHERE t.organization_id=? ORDER BY verified_at DESC',
+    trialId ? [trialId,req.organization.id] : [req.organization.id]
   );
   res.json(
     rows.map((m) => ({
@@ -558,7 +565,7 @@ app.get('/api/matches', ...researcherGuard, (req, res) => {
       eligibilityStatus: m.eligibility_status || 'LEGACY_V1',
       schemaVersion: Number(m.schema_version || 1),
       ephemeralPatient: m.ephemeral_patient,
-      credentialCommitment: m.credential_commitment,
+
       verifiedAt: m.verified_at,
       verification: m.verification,
       txHash: m.tx_hash,

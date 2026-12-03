@@ -33,9 +33,17 @@ function persist() {
   fs.renameSync(tmp, dbFile);
 }
 
+let inTransaction = false;
+export function atomic(fn) {
+  if (inTransaction) throw Error("Nested transaction");
+  db.run("BEGIN"); inTransaction = true;
+  try { const result = fn(); db.run("COMMIT"); persist(); return result; }
+  catch(e) { try { db.run("ROLLBACK"); } catch {} throw e; }
+  finally { inTransaction = false; }
+}
 export function run(sql, params = []) {
   db.run(sql, params);
-  persist();
+  if (!inTransaction) persist();
 }
 
 export function get(sql, params = []) {

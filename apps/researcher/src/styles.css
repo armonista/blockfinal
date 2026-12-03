@@ -9,7 +9,7 @@
 
 .researcher-grid {
   display: grid;
-  grid-template-columns: 5fr 7fr;
+  grid-template-columns: 6fr 6fr;
   gap: 28px;
   align-items: start;
 }
@@ -18,12 +18,90 @@
   display: flex;
   flex-direction: column;
   gap: 22px;
+  min-width: 0;
 }
 
 .researcher-col-right {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 18px;
+  min-width: 0;
+}
+
+.builder-group-card {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface-lowest);
+  border: 1px solid var(--outline-variant);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.builder-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.builder-rule-card {
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-container-low);
+  border: 1px solid var(--outline-variant);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.builder-rule-card--review {
+  border-color: rgba(255, 184, 0, 0.45);
+}
+
+.builder-rule-card--unsupported {
+  border-color: rgba(255, 107, 107, 0.45);
+}
+
+.builder-rule-row {
+  display: grid;
+  grid-template-columns: 1.2fr 0.9fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.code-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.code-chip {
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--outline-variant);
+  background: var(--surface-lowest);
+  color: var(--on-surface-variant);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.code-chip--active {
+  border-color: var(--accent-lime);
+  background: rgba(157, 248, 0, 0.14);
+  color: var(--secondary);
+}
+
+.preview-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-lowest);
+  border: 1px solid rgba(157, 248, 0, 0.32);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .trials-list {
@@ -40,22 +118,22 @@
   background: var(--surface-container-low);
   border: 1px solid var(--outline-variant);
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  cursor: pointer;
+  flex-direction: column;
+  gap: 10px;
   color: var(--on-surface);
   transition: border-color 120ms var(--ease-state), background-color 120ms var(--ease-state);
 }
 
-.trial-card:hover {
-  border-color: rgba(157, 248, 0, 0.45);
-  background: var(--surface-container);
-}
-
 .trial-card--selected {
   border-color: var(--accent-lime);
-  background: rgba(157, 248, 0, 0.06);
+  background: rgba(157, 248, 0, 0.05);
+}
+
+.trial-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .trial-card-main {
@@ -85,7 +163,7 @@
 
 .trial-match-count {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   color: var(--on-surface);
   white-space: nowrap;
@@ -95,13 +173,52 @@
   border: 1px solid var(--outline-variant);
 }
 
-.trial-card--selected .trial-match-count {
-  border-color: rgba(157, 248, 0, 0.5);
-  color: var(--accent-lime);
+.revision-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--outline-variant);
 }
 
-@media (max-width: 1024px) {
+.revision-row {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-lowest);
+  border: 1px solid var(--outline-variant);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.match-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.match-stat {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-container-low);
+  border: 1px solid var(--outline-variant);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+@media (max-width: 1100px) {
   .researcher-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .builder-rule-row {
+    grid-template-columns: 1fr;
+  }
+
+  .match-summary-strip {
     grid-template-columns: 1fr;
   }
 }

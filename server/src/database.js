@@ -5,6 +5,12 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import initSqlJs from 'sql.js';
 import bcrypt from 'bcryptjs';
+import {
+  compileCriteriaForCircuit,
+  hashCriteria,
+  normalizeAndValidateCriteria,
+} from '../../apps/shared/criteria.js';
+import { computeRulesCommitment } from './zkPoseidon.js';
 
 const require = createRequire(import.meta.url);
 const wasmPath = require.resolve('sql.js/dist/sql-wasm.wasm');
@@ -54,6 +60,17 @@ export function all(sql, params = []) {
   }
 }
 
+function hasColumn(table, column) {
+  const cols = all(`PRAGMA table_info(${table})`);
+  return cols.some((c) => c.name === column);
+}
+
+function ensureColumn(table, column, definition) {
+  if (!hasColumn(table, column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
+  }
+}
+
 function execSchema() {
   db.exec(`
     PRAGMA foreign_keys=ON;
@@ -95,6 +112,25 @@ function execSchema() {
       created_at TEXT NOT NULL,
       FOREIGN KEY(organization_id) REFERENCES organizations(id)
     );
+    CREATE TABLE IF NOT EXISTS trial_revisions (
+      id TEXT PRIMARY KEY,
+      trial_id INTEGER NOT NULL,
+      revision INTEGER NOT NULL,
+      schema_version INTEGER NOT NULL DEFAULT 2,
+      status TEXT NOT NULL CHECK(status IN ('DRAFT','PUBLISHED','ARCHIVED')),
+      protocol_description TEXT NOT NULL DEFAULT '',
+      criteria_json TEXT NOT NULL,
+      criteria_hash TEXT NOT NULL,
+      criteria_hash_field TEXT NOT NULL,
+      rules_commitment TEXT NOT NULL,
+      zk_rule_count INTEGER NOT NULL DEFAULT 0,
+      has_review_rules INTEGER NOT NULL DEFAULT 0,
+      created_by TEXT,
+      created_at TEXT NOT NULL,
+      published_at TEXT,
+      UNIQUE(trial_id, revision),
+      FOREIGN KEY(trial_id) REFERENCES trials(id)
+    );
     CREATE TABLE IF NOT EXISTS credentials (
       credential_id TEXT PRIMARY KEY,
       organization_id TEXT NOT NULL,
@@ -130,7 +166,22 @@ function execSchema() {
       timestamp TEXT NOT NULL
     );
   `);
-  db.run('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)', ['schema_version', '1']);
+
+  // Non-destructive additive migrations for existing databases
+  ensureColumn('trials', 'protocol_description', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('trials', 'latest_revision', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn('trials', 'schema_version', 'INTEGER NOT NULL DEFAULT 1');
+
+  ensureColumn('credentials', 'credential_schema_version', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn('credentials', 'present_mask', 'INTEGER NOT NULL DEFAULT 7');
+
+  ensureColumn('matches', 'trial_revision', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn('matches', 'criteria_hash', 'TEXT');
+  ensureColumn('matches', 'rules_commitment', 'TEXT');
+  ensureColumn('matches', 'eligibility_status', "TEXT NOT NULL DEFAULT 'LEGACY_V1'");
+  ensureColumn('matches', 'schema_version', 'INTEGER NOT NULL DEFAULT 1');
+
+  db.run('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)', ['schema_version', '2']);
   persist();
 }
 
@@ -139,33 +190,137 @@ execSchema();
 const now = new Date().toISOString();
 if (!get('SELECT id FROM organizations WHERE id=?', ['org-hospital-demo'])) {
   run(`INSERT INTO organizations(id,type,name,status,public_key,created_at,approved_at) VALUES(?,?,?,?,?,?,?)`,
-    ['org-hospital-demo','HOSPITAL','AAROGYAN Demo Hospital','APPROVED','',now,now]);
+    ['org-hospital-demo', 'HOSPITAL', 'AAROGYAN Demo Hospital', 'APPROVED', '', now, now]);
 }
 if (!get('SELECT id FROM organizations WHERE id=?', ['org-research-demo'])) {
   run(`INSERT INTO organizations(id,type,name,status,public_key,created_at,approved_at) VALUES(?,?,?,?,?,?,?)`,
-    ['org-research-demo','RESEARCH_ORG','AAROGYAN Demo Research Centre','APPROVED','',now,now]);
+    ['org-research-demo', 'RESEARCH_ORG', 'AAROGYAN Demo Research Centre', 'APPROVED', '', now, now]);
 }
 
 async function seedUser(email, password, displayName, role, organizationId = null) {
   if (get('SELECT id FROM users WHERE email=?', [email])) return;
   const hash = await bcrypt.hash(password, 10);
   run(`INSERT INTO users(id,email,password_hash,display_name,role,organization_id,active,created_at) VALUES(?,?,?,?,?,?,1,?)`,
-    [crypto.randomUUID(),email,hash,displayName,role,organizationId,now]);
+    [crypto.randomUUID(), email, hash, displayName, role, organizationId, now]);
 }
-await seedUser('admin@aarogyan.local','Admin@123','AAROGYAN Administrator','ADMIN',null);
-await seedUser('hospital@aarogyan.local','Hospital@123','Demo Hospital Operator','HOSPITAL','org-hospital-demo');
-await seedUser('researcher@aarogyan.local','Research@123','Demo Researcher','RESEARCHER','org-research-demo');
+await seedUser('admin@aarogyan.local', 'Admin@123', 'AAROGYAN Administrator', 'ADMIN', null);
+await seedUser('hospital@aarogyan.local', 'Hospital@123', 'Demo Hospital Operator', 'HOSPITAL', 'org-hospital-demo');
+await seedUser('researcher@aarogyan.local', 'Research@123', 'Demo Researcher', 'RESEARCHER', 'org-research-demo');
 
+// Preserve explicit Legacy v1 trial #1001 if DB has no trials yet
 if (!get('SELECT id FROM trials LIMIT 1')) {
-  run(`INSERT INTO trials(id,organization_id,title,sponsor,min_age,max_age,min_biomarker,max_biomarker,required_diagnosis,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-    [1001,'org-research-demo','Metabolic Health Study','Demo Research Institute',18,65,70,140,101,'OPEN','2026-10-04T00:00:00.000Z']);
+  run(`INSERT INTO trials(id,organization_id,title,sponsor,min_age,max_age,min_biomarker,max_biomarker,required_diagnosis,status,created_at,protocol_description,latest_revision,schema_version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [
+      1001,
+      'org-research-demo',
+      'Metabolic Health Study (Legacy v1)',
+      'Demo Research Institute',
+      18,
+      65,
+      70,
+      140,
+      101,
+      'OPEN',
+      '2026-10-04T00:00:00.000Z',
+      'Legacy fixed-schema metabolic study (v1 credential & circuit compatibility).',
+      1,
+      1,
+    ]);
+}
+
+// Seed one sample v2 versioned trial (#1002) if no v2 trial exists yet
+if (!get('SELECT id FROM trials WHERE schema_version=2 LIMIT 1')) {
+  const sampleCriteria = {
+    schemaVersion: 2,
+    rootOperator: 'AND',
+    groups: [
+      {
+        id: 'core-eligibility',
+        label: 'Core Metabolic & Glycemic Inclusion',
+        operator: 'AND',
+        rules: [
+          { id: 'r1', attributeId: 'age_years', operator: 'between', min: 21, max: 65 },
+          { id: 'r2', attributeId: 'fasting_glucose_mg_dl', operator: 'between', min: 80, max: 180 },
+          { id: 'r3', attributeId: 'diagnosis_code', operator: 'in', values: [101, 104] },
+          { id: 'r4', attributeId: 'hba1c_percent', operator: '<=', value: 9.5 },
+        ],
+      },
+      {
+        id: 'safety-exclusions',
+        label: 'Safety Exclusions',
+        operator: 'AND',
+        rules: [
+          { id: 'r5', attributeId: 'pregnant', operator: 'is_false' },
+        ],
+      },
+    ],
+  };
+  const validated = normalizeAndValidateCriteria(sampleCriteria);
+  const compiled = compileCriteriaForCircuit(validated.criteria);
+  const { criteriaHash, criteriaHashField } = hashCriteria(validated.criteria);
+  const v2CreatedAt = '2026-12-01T00:00:00.000Z';
+
+  run(`INSERT INTO trials(organization_id,title,sponsor,min_age,max_age,min_biomarker,max_biomarker,required_diagnosis,status,created_at,protocol_description,latest_revision,schema_version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [
+      'org-research-demo',
+      'Precision Glycemic Control Trial (v2)',
+      'AAROGYAN Demo Research Centre',
+      21,
+      65,
+      80,
+      180,
+      101,
+      'OPEN',
+      v2CreatedAt,
+      'Adults aged 21–65 with Type 2 Diabetes or Cardiovascular Disorder, fasting glucose 80–180 mg/dL, verified HbA1c <= 9.5%, and verified non-pregnant status.',
+      1,
+      2,
+    ]);
+
+  const seededV2 = get(
+    `SELECT id FROM trials WHERE organization_id=? AND created_at=? AND title=? ORDER BY id DESC LIMIT 1`,
+    ['org-research-demo', v2CreatedAt, 'Precision Glycemic Control Trial (v2)']
+  );
+  const seededV2Id = Number(seededV2.id);
+
+  const rulesCommitment = await computeRulesCommitment(compiled, {
+    trialId: seededV2Id,
+    revision: 1,
+    criteriaHashField,
+  });
+
+  run(`INSERT INTO trial_revisions(id,trial_id,revision,schema_version,status,protocol_description,criteria_json,criteria_hash,criteria_hash_field,rules_commitment,zk_rule_count,has_review_rules,created_by,created_at,published_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [
+      crypto.randomUUID(),
+      seededV2Id,
+      1,
+      2,
+      'PUBLISHED',
+      'Adults aged 21–65 with Type 2 Diabetes or Cardiovascular Disorder, fasting glucose 80–180 mg/dL, verified HbA1c <= 9.5%, and verified non-pregnant status.',
+      JSON.stringify(validated.criteria),
+      criteriaHash,
+      criteriaHashField,
+      rulesCommitment,
+      validated.zkRuleCount,
+      validated.hasReviewRules ? 1 : 0,
+      'seed',
+      v2CreatedAt,
+      v2CreatedAt,
+    ]);
 }
 
 export function audit(action, actor = {}, details = {}) {
   run(`INSERT INTO audit(id,action,actor_user_id,actor_role,organization_id,details_json,timestamp) VALUES(?,?,?,?,?,?,?)`, [
-    crypto.randomUUID(), action, actor.userId || null, actor.role || null, actor.organizationId || null,
-    JSON.stringify(details), new Date().toISOString()
+    crypto.randomUUID(),
+    action,
+    actor.userId || null,
+    actor.role || null,
+    actor.organizationId || null,
+    JSON.stringify(details),
+    new Date().toISOString(),
   ]);
 }
 
-export function dbPath() { return dbFile; }
+export function dbPath() {
+  return dbFile;
+}

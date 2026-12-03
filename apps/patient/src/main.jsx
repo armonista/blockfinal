@@ -1,8 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Wallet, keccak256, toUtf8Bytes, verifyMessage } from 'ethers';
 import { groth16 } from 'snarkjs';
 import { Html5Qrcode } from 'html5-qrcode';
+import {
+  canonicalJson,
+  evaluateCriteriaLocally,
+  extractCredentialSlots,
+  formatRuleSummary,
+  sha256Hex,
+} from '../../shared/criteria.js';
 import { encryptJson, decryptJson } from './crypto.js';
 import {
   IconCheckCircle,
@@ -27,6 +34,31 @@ const ZK_ENABLED = String(import.meta.env.VITE_ZK_ENABLED || 'false') === 'true'
 const STORE = 'aarogyan.encryptedCredential';
 
 function canonical(s) {
+  if (Number(s?.credentialSchemaVersion) === 2) {
+    return JSON.stringify({
+      credentialId: String(s.credentialId),
+      credentialSchemaVersion: 2,
+      patientReference: String(s.patientReference || ''),
+      patientName: String(s.patientName || ''),
+      age: Number(s.age),
+      fastingGlucoseMgDl: Number(s.fastingGlucoseMgDl ?? s.biomarker),
+      biomarker: Number(s.biomarker ?? s.fastingGlucoseMgDl),
+      diagnosisCode: Number(s.diagnosisCode),
+      salt: String(s.salt),
+      sex: String(s.sex || ''),
+      region: String(s.region || ''),
+      citizenship: String(s.citizenship || ''),
+      hba1c: s.hba1c == null ? null : Number(s.hba1c),
+      bmi: s.bmi == null ? null : Number(s.bmi),
+      pregnantStatus: String(s.pregnantStatus || 'unknown'),
+      cancerStatus: String(s.cancerStatus || 'unknown'),
+      pregnant: Boolean(s.pregnant),
+      cancer: Boolean(s.cancer),
+      labDate: s.labDate ? String(s.labDate) : null,
+      presentMask: Number(s.presentMask ?? 0),
+    });
+  }
+
   const data = {
     credentialId: String(s.credentialId),
     patientReference: String(s.patientReference || ''),
@@ -50,12 +82,13 @@ function canonical(s) {
   return JSON.stringify(data);
 }
 
-function eligible(s, t) {
+function legacyEligible(s, t) {
+  const glucose = Number(s.fastingGlucoseMgDl ?? s.biomarker);
   return (
     s.age >= t.minAge &&
     s.age <= t.maxAge &&
-    s.biomarker >= t.minBiomarker &&
-    s.biomarker <= t.maxBiomarker &&
+    glucose >= t.minBiomarker &&
+    glucose <= t.maxBiomarker &&
     s.diagnosisCode === t.requiredDiagnosis
   );
 }
@@ -84,6 +117,12 @@ async function resolveTransfer(text) {
     return vc;
   }
   return decodeTransfer(raw);
+}
+
+function outcomeBadgeClass(outcome) {
+  if (outcome === 'PASS') return 'status-pill--lime';
+  if (outcome === 'REVIEW_REQUIRED' || outcome === 'MISSING_DATA') return 'status-pill--warning';
+  return 'status-pill--error';
 }
 
 function PrivacyFlowSvg() {
@@ -115,7 +154,6 @@ function PrivacyFlowSvg() {
       <path d="M 122 90 L 270 90" stroke="url(#argFlowLine)" strokeWidth="2.5" strokeDasharray="6 5" />
       <path d="M 370 90 L 518 90" stroke="url(#argFlowLine)" strokeWidth="2.5" strokeDasharray="6 5" />
 
-      {/* Node 1: Hospital Signed VC */}
       <rect x="28" y="48" width="112" height="84" rx="8" fill="#101626" stroke="#00F0FF" strokeOpacity="0.7" />
       <text x="84" y="76" textAnchor="middle" fill="#00F0FF" fontSize="10" fontFamily="monospace">
         01 // ISSUER
@@ -124,10 +162,9 @@ function PrivacyFlowSvg() {
         Signed VC
       </text>
       <text x="84" y="116" textAnchor="middle" fill="#9FB0C9" fontSize="10" fontFamily="monospace">
-        ONE_TIME_QR
+        SCHEMA_V2
       </text>
 
-      {/* Node 2: ZK Shield */}
       <polygon
         points="320,26 374,48 374,94 320,152 266,94 266,48"
         fill="#161E31"
@@ -144,16 +181,15 @@ function PrivacyFlowSvg() {
         ZERO_PII_OUT
       </text>
 
-      {/* Node 3: Anonymous Match */}
       <rect x="500" y="48" width="112" height="84" rx="8" fill="#101626" stroke="#9DF800" strokeOpacity="0.7" />
       <text x="556" y="76" textAnchor="middle" fill="#9DF800" fontSize="10" fontFamily="monospace">
         03 // PROOF
       </text>
       <text x="556" y="98" textAnchor="middle" fill="#E2E8F5" fontSize="12" fontWeight="600" fontFamily="sans-serif">
-        Verified Match
+        Trial Match
       </text>
       <text x="556" y="116" textAnchor="middle" fill="#9FB0C9" fontSize="10" fontFamily="monospace">
-        COMMITMENT
+        REV_BOUND
       </text>
     </svg>
   );
@@ -163,12 +199,12 @@ function App() {
   const [trials, setTrials] = useState([]);
   const [trialId, setTrialId] = useState('');
   const [credential, setCredential] = useState(null);
-  const [registryStatus, setRegistryStatus] = useState(null);
+  const [registryInfo, setRegistryInfo] = useState(null);
   const [pin, setPin] = useState('1234');
   const [status, setStatus] = useState('');
   const [statusTone, setStatusTone] = useState('info');
   const [proofBundle, setProofBundle] = useState(null);
-  const [proofStage, setProofStage] = useState('idle'); // idle | generating | ready | not_eligible | submitted
+  const [proofStage, setProofStage] = useState('idle');
   const [importText, setImportText] = useState('');
   const [showImport, setShowImport] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -186,7 +222,10 @@ function App() {
       .then((r) => r.json())
       .then((x) => {
         setTrials(x);
-        if (x[0]) setTrialId(String(x[0].id));
+        // Prefer first v2 published trial if available, else first trial
+        const v2 = x.find((t) => t.schemaVersion === 2 && t.activeRevision?.status === 'PUBLISHED');
+        const first = v2 || x[0];
+        if (first) setTrialId(String(first.id));
       })
       .catch((e) => notify(e.message, 'error'));
     return () => {
@@ -195,6 +234,17 @@ function App() {
   }, []);
 
   const trial = trials.find((t) => String(t.id) === String(trialId));
+  const activeRevision = trial?.schemaVersion === 2 ? trial.activeRevision : null;
+
+  const credSchemaVersion = Number(
+    credential?.credentialSubject?.credentialSchemaVersion || credential?.credentialSchemaVersion || 1
+  );
+
+  const localEval = useMemo(() => {
+    if (!credential || !trial) return null;
+    if (trial.schemaVersion !== 2 || !activeRevision?.criteria) return null;
+    return evaluateCriteriaLocally(activeRevision.criteria, credential.credentialSubject);
+  }, [credential, trial, activeRevision]);
 
   async function verifyAndLoad(vc) {
     if (!vc?.credentialSubject || !vc?.proof) throw new Error('Invalid credential format.');
@@ -207,16 +257,18 @@ function App() {
       throw new Error('Hospital credential signature validation failed.');
     }
     if (vc.validUntil && new Date(vc.validUntil).getTime() <= Date.now()) {
-      setRegistryStatus('EXPIRED');
+      setRegistryInfo((prev) => ({ ...(prev || {}), status: 'EXPIRED' }));
       throw new Error('Hospital credential has expired.');
     }
     const id = vc.credentialSubject.credentialId;
     let resolvedVc = vc;
+    let meta = null;
     if (id) {
       const r = await fetch(`${API}/api/credentials/${encodeURIComponent(id)}/status`);
       const x = await r.json();
       if (!r.ok) throw new Error(x.error || 'Credential status could not be verified.');
-      setRegistryStatus(x.status);
+      meta = x;
+      setRegistryInfo(x);
       if (x.status !== 'ACTIVE') throw new Error(`Credential status is ${x.status}.`);
       if (
         vc.issuerOrganizationId &&
@@ -235,13 +287,14 @@ function App() {
         issuerHospitalId: x.issuerHospitalId || vc.issuerHospitalId || null,
       };
     } else {
-      setRegistryStatus('ACTIVE');
+      setRegistryInfo({ status: 'ACTIVE' });
     }
     setCredential(resolvedVc);
     setProofBundle(null);
     setProofStage('idle');
     setShowImport(false);
     notify(`Hospital signature and status verified. Credential ${id || ''} loaded locally.`, 'success');
+    return { resolvedVc, meta };
   }
 
   async function refreshCredentialStatus() {
@@ -253,7 +306,7 @@ function App() {
       if (!r.ok) throw new Error(x.error || 'Could not query registry status.');
       const expired = credential.validUntil && new Date(credential.validUntil).getTime() <= Date.now();
       const effectiveStatus = expired ? 'EXPIRED' : x.status;
-      setRegistryStatus(effectiveStatus);
+      setRegistryInfo({ ...x, status: effectiveStatus });
       notify(`Registry status checked: ${effectiveStatus}.`, effectiveStatus === 'ACTIVE' ? 'success' : 'error');
     } catch (e) {
       notify(e.message, 'error');
@@ -262,7 +315,16 @@ function App() {
 
   async function loadDemo() {
     try {
-      const subject = { age: 42, biomarker: 110, diagnosisCode: 101 };
+      const subject = {
+        age: 42,
+        fastingGlucoseMgDl: 110,
+        diagnosisCode: 101,
+        hba1c: 6.8,
+        bmi: 24.5,
+        sex: 'Female',
+        pregnantStatus: 'false',
+        cancerStatus: 'false',
+      };
       const r = await fetch(`${API}/api/issuer/demo-credential`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -292,7 +354,7 @@ function App() {
     setCredential(null);
     setProofBundle(null);
     setProofStage('idle');
-    setRegistryStatus(null);
+    setRegistryInfo(null);
     notify('Credential encrypted locally. Raw fields were not sent to the research portal or blockchain.', 'success');
   }
 
@@ -376,41 +438,167 @@ function App() {
 
   async function prove() {
     if (!credential || !trial) return notify('Unlock/import a credential and choose a trial.', 'error');
+    let verified;
     try {
-      await verifyAndLoad(credential);
+      verified = await verifyAndLoad(credential);
     } catch (e) {
       return notify(e.message, 'error');
     }
+
     const s = credential.credentialSubject;
-    if (!eligible(s, trial)) {
+    const ephemeral = Wallet.createRandom().address;
+
+    // Schema v1 Legacy Path
+    if (trial.schemaVersion !== 2) {
+      if (credSchemaVersion !== 1) {
+        setProofStage('not_eligible');
+        return notify(
+          'This trial uses Legacy v1 fixed schema and cannot verify a Schema v2 credential. Select a Schema v2 trial.',
+          'error'
+        );
+      }
+      if (!legacyEligible(s, trial)) {
+        setProofBundle(null);
+        setProofStage('not_eligible');
+        return notify('Not eligible for this legacy trial. No proof submitted.', 'error');
+      }
+      if (ZK_ENABLED) {
+        setProofStage('generating');
+        notify('Generating legacy v1 Groth16 proof locally…', 'info');
+        try {
+          const input = {
+            age: s.age,
+            biomarker: s.biomarker,
+            diagnosisCode: s.diagnosisCode,
+            salt: s.salt,
+            minAge: trial.minAge,
+            maxAge: trial.maxAge,
+            minBiomarker: trial.minBiomarker,
+            maxBiomarker: trial.maxBiomarker,
+            requiredDiagnosis: trial.requiredDiagnosis,
+            trialId: trial.id,
+          };
+          const { proof, publicSignals } = await groth16.fullProve(
+            input,
+            '/zk/eligibility.wasm',
+            '/zk/eligibility_final.zkey'
+          );
+          setProofBundle({
+            schemaVersion: 1,
+            trialId: trial.id,
+            credentialId: s.credentialId,
+            ephemeralPatient: ephemeral,
+            proof,
+            publicSignals,
+            mode: 'zk',
+          });
+          setProofStage('ready');
+          notify('Legacy v1 Groth16 proof generated locally.', 'success');
+        } catch (e) {
+          setProofStage('idle');
+          notify(`ZK generation failed: ${e.message}`, 'error');
+        }
+      } else {
+        const commitment =
+          verified?.meta?.credentialCommitment ||
+          BigInt(
+            '0x' + [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, '0')).join('')
+          ).toString();
+        setProofBundle({
+          schemaVersion: 1,
+          trialId: trial.id,
+          credentialId: s.credentialId,
+          ephemeralPatient: ephemeral,
+          proof: { demo: true },
+          publicSignals: [
+            String(commitment),
+            String(trial.minAge),
+            String(trial.maxAge),
+            String(trial.minBiomarker),
+            String(trial.maxBiomarker),
+            String(trial.requiredDiagnosis),
+            String(trial.id),
+          ],
+          mode: 'demo',
+        });
+        setProofStage('ready');
+        notify('Legacy v1 Demo proof envelope created locally.', 'success');
+      }
+      return;
+    }
+
+    // Schema v2 Versioned Flexible Criteria Path
+    if (credSchemaVersion !== 2) {
+      setProofStage('not_eligible');
+      return notify(
+        'This credential uses Legacy v1 schema. Please obtain a Schema v2 hospital credential for versioned trials.',
+        'error'
+      );
+    }
+
+    if (!activeRevision || activeRevision.status !== 'PUBLISHED') {
+      setProofStage('not_eligible');
+      return notify('Selected trial has no published criteria revision yet.', 'error');
+    }
+
+    // Verify canonical criteria hash locally before evaluating/proving
+    const computedHash = sha256Hex(canonicalJson(activeRevision.criteria));
+    if (computedHash !== activeRevision.criteriaHash) {
+      return notify('Criteria integrity hash mismatch! Refusing to generate proof.', 'error');
+    }
+
+    if (activeRevision.zkRuleCount === 0) {
+      setProofStage('not_eligible');
+      return notify(
+        'This trial revision has only human-review / unsupported rules and cannot be ZK-proven.',
+        'error'
+      );
+    }
+
+    const evaluation = evaluateCriteriaLocally(activeRevision.criteria, s);
+    if (!evaluation.zkEligible) {
       setProofBundle(null);
       setProofStage('not_eligible');
-      return notify('Not eligible for this trial. No proof submitted.', 'error');
+      return notify(
+        evaluation.hasMissingRequiredAttr
+          ? 'Credential is missing a required hospital-verified attribute for this trial.'
+          : 'Not eligible for the ZK-verifiable rules of this trial. No proof submitted.',
+        'error'
+      );
     }
-    const ephemeral = Wallet.createRandom().address;
+
     if (ZK_ENABLED) {
       setProofStage('generating');
-      notify('Generating zero-knowledge proof locally…', 'info');
+      notify(`Generating Schema v2 Groth16 proof locally for Trial #${trial.id} Rev #${activeRevision.revision}…`, 'info');
       try {
+        const { values, present } = extractCredentialSlots(s);
+        const c = activeRevision.compiledRules;
         const input = {
-          age: s.age,
-          biomarker: s.biomarker,
-          diagnosisCode: s.diagnosisCode,
+          values,
+          present,
           salt: s.salt,
-          minAge: trial.minAge,
-          maxAge: trial.maxAge,
-          minBiomarker: trial.minBiomarker,
-          maxBiomarker: trial.maxBiomarker,
-          requiredDiagnosis: trial.requiredDiagnosis,
-          trialId: trial.id,
+          rootOp: c.rootOp,
+          groupActive: c.groupActive,
+          groupOp: c.groupOp,
+          inGroup: c.inGroup,
+          ruleActive: c.ruleActive,
+          ruleAttr: c.ruleAttr,
+          ruleOp: c.ruleOp,
+          ruleParams: c.ruleParams,
+          trialId: String(trial.id),
+          revision: String(activeRevision.revision),
+          criteriaHashField: String(activeRevision.criteriaHashField),
+          rulesCommitment: String(activeRevision.rulesCommitment),
         };
         const { proof, publicSignals } = await groth16.fullProve(
           input,
-          '/zk/eligibility.wasm',
-          '/zk/eligibility_final.zkey'
+          '/zk/eligibility_v2.wasm',
+          '/zk/eligibility_v2_final.zkey'
         );
         setProofBundle({
+          schemaVersion: 2,
           trialId: trial.id,
+          revision: activeRevision.revision,
           credentialId: s.credentialId,
           ephemeralPatient: ephemeral,
           proof,
@@ -418,34 +606,44 @@ function App() {
           mode: 'zk',
         });
         setProofStage('ready');
-        notify('Real Groth16 proof generated locally. Raw clinical inputs stayed in this browser.', 'success');
+        notify(
+          evaluation.hasReviewRules
+            ? 'Real Groth16 proof generated for ZK rules; human-review criteria remain unverified until coordinator review.'
+            : 'Real Groth16 proof generated locally for all criteria! Raw clinical data never left this browser.',
+          'success'
+        );
       } catch (e) {
         setProofStage('idle');
         notify(`ZK generation failed: ${e.message}`, 'error');
       }
     } else {
-      const commitment = BigInt(
-        '0x' + [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, '0')).join('')
-      ).toString();
+      const commitment = verified?.meta?.credentialCommitment;
+      if (!commitment) {
+        return notify('Could not resolve credential commitment from registry.', 'error');
+      }
       setProofBundle({
+        schemaVersion: 2,
         trialId: trial.id,
+        revision: activeRevision.revision,
         credentialId: s.credentialId,
         ephemeralPatient: ephemeral,
         proof: { demo: true },
         publicSignals: [
-          commitment,
-          String(trial.minAge),
-          String(trial.maxAge),
-          String(trial.minBiomarker),
-          String(trial.maxBiomarker),
-          String(trial.requiredDiagnosis),
+          String(commitment),
           String(trial.id),
+          String(activeRevision.revision),
+          String(activeRevision.criteriaHashField),
+          String(activeRevision.rulesCommitment),
         ],
         mode: 'demo',
       });
       setProofStage('ready');
       notify(
-        'Eligible. Demo proof envelope created locally. Enable VITE_ZK_ENABLED=true for cryptographic verification.',
+        evaluation.hasReviewRules
+          ? 'Demo proof envelope created for ZK subset (trial still requires human review). Enable VITE_ZK_ENABLED=true for real ZK.'
+          : 'Eligible. Demo proof envelope created locally for Revision #' +
+              activeRevision.revision +
+              '. Enable VITE_ZK_ENABLED=true for cryptographic verification.',
         'success'
       );
     }
@@ -462,7 +660,10 @@ function App() {
       const x = await r.json();
       if (r.ok) {
         setProofStage('submitted');
-        notify(`Anonymous match accepted: ${String(x.matchId).slice(0, 24)}…`, 'success');
+        notify(
+          `Anonymous match accepted (${x.eligibilityStatus}): ${String(x.matchId).slice(0, 24)}…`,
+          'success'
+        );
       } else {
         notify(x.error || 'Submission failed', 'error');
       }
@@ -490,18 +691,18 @@ function App() {
         : 'BUILDING_DEMO_PROOF_LOCALLY...'
       : proofStage === 'ready'
       ? ZK_ENABLED
-        ? 'GROTH16_PROOF_READY // LOCAL_VERIFIED'
+        ? 'GROTH16_PROOF_READY // REV_BOUND'
         : 'DEMO_ENVELOPE_READY // NOT_CRYPTOGRAPHIC'
       : proofStage === 'submitted'
       ? 'ANONYMOUS_PROOF_SUBMITTED // MATCH_CONFIRMED'
       : proofStage === 'not_eligible'
-      ? 'CRITERIA_NOT_MET // NO_PROOF_GENERATED'
+      ? 'CANNOT_PROVE_ELIGIBILITY'
       : 'LOCAL_ZK_CIRCUIT: IDLE';
 
   const effectiveCredStatus =
     credential?.validUntil && new Date(credential.validUntil).getTime() <= Date.now()
       ? 'EXPIRED'
-      : registryStatus || 'ACTIVE';
+      : registryInfo?.status || 'ACTIVE';
 
   return (
     <div className="cyber-shell">
@@ -521,7 +722,7 @@ function App() {
               <span className="brand-title">AAROGYAN // Patient Wallet</span>
               <span className="brand-sub">
                 {credential?.credentialSubject?.credentialId
-                  ? `CREDENTIAL: ${credential.credentialSubject.credentialId}`
+                  ? `CREDENTIAL: ${credential.credentialSubject.credentialId} (v${credSchemaVersion})`
                   : 'ZK_CLINICAL_TRUST // LOCAL_DEVICE_VAULT'}
               </span>
             </div>
@@ -530,7 +731,7 @@ function App() {
           <nav aria-label="Privacy flow steps" className="patient-nav-pills">
             <span className="patient-nav-pill patient-nav-pill--active">01 Patient Wallet</span>
             <span className="patient-nav-pill">02 Local Prover</span>
-            <span className="patient-nav-pill">03 Anonymous Match</span>
+            <span className="patient-nav-pill">03 Revision-Bound Match</span>
           </nav>
 
           <div className="topbar-actions">
@@ -565,9 +766,7 @@ function App() {
         )}
 
         {!credential ? (
-          /* Onboarding / Unlock & Import Screen (patient_signin.html) */
           <div className="patient-signin-grid">
-            {/* Left: Privacy Journey & Cryptographic Architecture */}
             <section className="patient-story-col" id="trials-section">
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px' }}>
                 <span className="status-pill status-pill--cyan">
@@ -582,8 +781,9 @@ function App() {
               <h1 className="display-hero">Prove trial eligibility without exposing your medical record.</h1>
 
               <p className="body-muted" style={{ fontSize: '15.5px', maxWidth: '62ch' }}>
-                AAROGYAN separates clinical verification from patient identity. Your hospital signs your credential
-                once; your device stores it encrypted and generates an anonymous cryptographic proof for researchers.
+                AAROGYAN separates clinical verification from patient identity. Your hospital signs a Schema v2
+                credential once; your device stores it encrypted and proves trial-specific rules locally against
+                immutable published revisions.
               </p>
 
               <div className="hero-diagram-card">
@@ -594,7 +794,7 @@ function App() {
                     CRYPTOGRAPHIC_DATA_FLOW // NO_PII_TRANSIT
                   </span>
                   <span className="mono-sm" style={{ color: ZK_ENABLED ? 'var(--accent-lime)' : 'var(--warning)' }}>
-                    {ZK_ENABLED ? 'AES-256-GCM + GROTH16' : 'AES-256-GCM + DEMO_ENVELOPE'}
+                    {ZK_ENABLED ? 'AES-256-GCM + GROTH16_V2' : 'AES-256-GCM + DEMO_ENVELOPE'}
                   </span>
                 </div>
               </div>
@@ -604,8 +804,8 @@ function App() {
                   <span className="mono-sm" style={{ color: 'var(--accent-cyan)' }}>
                     01 // HOSPITAL
                   </span>
-                  <h2>Signs Credential</h2>
-                  <p>Verifies labs and issues a one-time encrypted QR or claim token.</p>
+                  <h2>Signs Schema v2 VC</h2>
+                  <p>Binds verified labs, diagnoses, and boolean flags into a Poseidon(12) commitment.</p>
                 </div>
                 <div className="journey-step journey-step--active">
                   <span className="mono-sm" style={{ color: 'var(--accent-cyan)' }}>
@@ -618,20 +818,19 @@ function App() {
                   <span className="mono-sm" style={{ color: 'var(--accent-lime)' }}>
                     03 // LOCAL PROVER
                   </span>
-                  <h2>Generates Proof</h2>
-                  <p>Checks trial eligibility locally on your device in seconds.</p>
+                  <h2>Proves Trial Revision</h2>
+                  <p>Evaluates typed rules &amp; AND/OR groups locally against immutable criteria hashes.</p>
                 </div>
                 <div className="journey-step">
                   <span className="mono-sm" style={{ color: 'var(--accent-lime)' }}>
                     04 // RESEARCHER
                   </span>
                   <h2>Anonymous Match</h2>
-                  <p>Receives ephemeral commitment hash &amp; verified status only.</p>
+                  <p>Receives revision-bound proof status without seeing any patient attribute.</p>
                 </div>
               </div>
             </section>
 
-            {/* Right: Glassmorphic Wallet Access, QR Scanner & Import Panel */}
             <section className="patient-wallet-col" id="vault-section">
               <div className="surface-card surface-card--glass surface-card--cyan">
                 <div className="card-header card-header--divided">
@@ -664,7 +863,6 @@ function App() {
                   </div>
                 )}
 
-                {/* Quick QR Scan & Demo Credential */}
                 <div className="quick-action-grid" id="scan-section">
                   <button type="button" className="quick-tile quick-tile--primary" onClick={startScan}>
                     <IconQrScanner size={22} />
@@ -688,7 +886,6 @@ function App() {
                   </div>
                 )}
 
-                {/* Local Wallet Unlock */}
                 <div className="form-stack" style={{ paddingTop: '6px', borderTop: '1px solid var(--outline-variant)' }}>
                   <label className="field-group">
                     <span className="field-label">Local Wallet PIN / Passphrase</span>
@@ -717,7 +914,6 @@ function App() {
                   </button>
                 </div>
 
-                {/* Manual Transfer Code / JSON Import */}
                 <div className="form-stack" style={{ paddingTop: '10px', borderTop: '1px solid var(--outline-variant)' }}>
                   <label className="field-group">
                     <span className="field-label">Import Transfer Code / Credential JSON</span>
@@ -735,27 +931,10 @@ function App() {
                     Verify &amp; Import Credential
                   </button>
                 </div>
-
-                <div
-                  style={{
-                    paddingTop: '10px',
-                    borderTop: '1px solid var(--outline-variant)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    gap: '10px',
-                    color: 'var(--on-surface-variant)',
-                  }}
-                >
-                  <span className="mono-sm">PROOF_ENGINE: {ZK_ENABLED ? 'WASM_GROTH16' : 'DEMO_ENVELOPE'}</span>
-                  <span className="mono-sm" style={{ color: 'var(--accent-cyan)' }}>
-                    OFFLINE_VAULT_CAPABLE
-                  </span>
-                </div>
               </div>
             </section>
           </div>
         ) : (
-          /* Active Vault & Local ZK Proof Workspace (patient_vault.html) */
           <div className="patient-vault-grid">
             {/* Left Column: Device Vault, Quick Scan/Import & Credential Card */}
             <section className="vault-col" id="vault-section">
@@ -828,7 +1007,7 @@ function App() {
                 <div className="card-header">
                   <div>
                     <span className="eyebrow-mono" style={{ color: 'var(--on-surface-variant)' }}>
-                      CREDENTIAL_STATUS // LOCAL_ONLY
+                      CREDENTIAL_STATUS // SCHEMA_V{credSchemaVersion}
                     </span>
                     <h2 className="headline-sm" style={{ marginTop: '4px' }}>
                       {credential.issuerName || credential.issuer?.name || credential.issuer || 'Unknown hospital'}
@@ -860,64 +1039,64 @@ function App() {
                   </div>
                 </div>
 
-                <p className="body-muted" style={{ fontSize: '12.5px' }}>
-                  Signature verified against Trust Registry. Clinical fields below remain sealed on this device.
-                </p>
-
                 <div className="credential-attrs">
                   <div className="cred-attr">
                     <span className="cred-attr-k">Patient</span>
                     <span className="cred-attr-v">{credential.credentialSubject.patientName}</span>
                   </div>
                   <div className="cred-attr">
-                    <span className="cred-attr-k">Age</span>
-                    <span className="cred-attr-v tabular-nums">{credential.credentialSubject.age}</span>
+                    <span className="cred-attr-k">Age (ZK)</span>
+                    <span className="cred-attr-v tabular-nums">{credential.credentialSubject.age} yrs</span>
                   </div>
                   <div className="cred-attr">
-                    <span className="cred-attr-k">Biomarker</span>
-                    <span className="cred-attr-v tabular-nums">{credential.credentialSubject.biomarker}</span>
+                    <span className="cred-attr-k">Fasting Glucose (ZK)</span>
+                    <span className="cred-attr-v tabular-nums">
+                      {credential.credentialSubject.fastingGlucoseMgDl ?? credential.credentialSubject.biomarker} mg/dL
+                    </span>
                   </div>
                   <div className="cred-attr">
-                    <span className="cred-attr-k">Diagnosis Code</span>
+                    <span className="cred-attr-k">Diagnosis Code (ZK)</span>
                     <span className="cred-attr-v tabular-nums">{credential.credentialSubject.diagnosisCode}</span>
                   </div>
-                  {Object.hasOwn(credential.credentialSubject, 'sex') && (
-                    <>
-                      <div className="cred-attr">
-                        <span className="cred-attr-k">Sex</span>
-                        <span className="cred-attr-v">{credential.credentialSubject.sex || 'Not provided'}</span>
-                      </div>
-                      <div className="cred-attr">
-                        <span className="cred-attr-k">Region</span>
-                        <span className="cred-attr-v">{credential.credentialSubject.region || 'Not provided'}</span>
-                      </div>
-                      <div className="cred-attr">
-                        <span className="cred-attr-k">Citizenship</span>
-                        <span className="cred-attr-v">
-                          {credential.credentialSubject.citizenship || 'Not provided'}
-                        </span>
-                      </div>
-                      <div className="cred-attr">
-                        <span className="cred-attr-k">HbA1c</span>
-                        <span className="cred-attr-v tabular-nums">
-                          {credential.credentialSubject.hba1c ?? 'Not provided'}
-                        </span>
-                      </div>
-                      <div className="cred-attr">
-                        <span className="cred-attr-k">BMI</span>
-                        <span className="cred-attr-v tabular-nums">
-                          {credential.credentialSubject.bmi ?? 'Not provided'}
-                        </span>
-                      </div>
-                      <div className="cred-attr">
-                        <span className="cred-attr-k">Flags</span>
-                        <span className="cred-attr-v">
-                          Pregnant: {credential.credentialSubject.pregnant ? 'Yes' : 'No'} · Cancer:{' '}
-                          {credential.credentialSubject.cancer ? 'Yes' : 'No'}
-                        </span>
-                      </div>
-                    </>
-                  )}
+                  <div className="cred-attr">
+                    <span className="cred-attr-k">HbA1c (ZK if present)</span>
+                    <span className="cred-attr-v tabular-nums">
+                      {credential.credentialSubject.hba1c != null
+                        ? `${credential.credentialSubject.hba1c}%`
+                        : 'Not verified'}
+                    </span>
+                  </div>
+                  <div className="cred-attr">
+                    <span className="cred-attr-k">BMI (ZK if present)</span>
+                    <span className="cred-attr-v tabular-nums">
+                      {credential.credentialSubject.bmi != null
+                        ? `${credential.credentialSubject.bmi} kg/m²`
+                        : 'Not verified'}
+                    </span>
+                  </div>
+                  <div className="cred-attr">
+                    <span className="cred-attr-k">Sex (ZK if present)</span>
+                    <span className="cred-attr-v">{credential.credentialSubject.sex || 'Not provided'}</span>
+                  </div>
+                  <div className="cred-attr">
+                    <span className="cred-attr-k">Lab Date (ZK if present)</span>
+                    <span className="cred-attr-v tabular-nums">
+                      {credential.credentialSubject.labDate || 'Not provided'}
+                    </span>
+                  </div>
+                  <div className="cred-attr">
+                    <span className="cred-attr-k">Pregnant / Cancer (ZK if verified)</span>
+                    <span className="cred-attr-v">
+                      Pregnant: {credential.credentialSubject.pregnantStatus || (credential.credentialSubject.pregnant ? 'true' : 'unknown')} ·
+                      Cancer: {credential.credentialSubject.cancerStatus || (credential.credentialSubject.cancer ? 'true' : 'unknown')}
+                    </span>
+                  </div>
+                  <div className="cred-attr">
+                    <span className="cred-attr-k">Region / Citizenship (Review-only)</span>
+                    <span className="cred-attr-v">
+                      {credential.credentialSubject.region || '—'} / {credential.credentialSubject.citizenship || '—'}
+                    </span>
+                  </div>
                 </div>
 
                 {credential.validUntil && (
@@ -938,7 +1117,6 @@ function App() {
                   </div>
                 )}
 
-                {/* Encrypt & Save to Device */}
                 <div
                   className="form-stack"
                   style={{ paddingTop: '12px', borderTop: '1px solid var(--outline-variant)' }}
@@ -973,8 +1151,7 @@ function App() {
                 <div className="callout-banner callout-banner--warning">
                   <IconInfo size={17} />
                   <span style={{ fontSize: '12.5px' }}>
-                    <strong>Demo Mode:</strong> eligibility is evaluated locally using a demo proof envelope. Set{' '}
-                    <code>VITE_ZK_ENABLED=true</code> for real Groth16 proof generation.
+                    <strong>Demo Mode:</strong> proof envelope is simulated unless <code>VITE_ZK_ENABLED=true</code>.
                   </span>
                 </div>
               )}
@@ -994,7 +1171,7 @@ function App() {
                     {trials.length === 0 && <option value="">No open trials available</option>}
                     {trials.map((t) => (
                       <option key={t.id} value={t.id}>
-                        #{t.id} — {t.title}
+                        #{t.id} — {t.title} ({t.schemaVersion === 2 ? `v2 Rev #${t.activeRevision?.revision || 1}` : 'Legacy v1'})
                       </option>
                     ))}
                   </select>
@@ -1004,7 +1181,9 @@ function App() {
                   <>
                     <div className="card-header">
                       <div>
-                        <span className="eyebrow-mono">TRIAL #{trial.id}</span>
+                        <span className="eyebrow-mono">
+                          TRIAL #{trial.id} · {trial.schemaVersion === 2 ? `REVISION #${activeRevision?.revision || '?'}` : 'LEGACY_V1'}
+                        </span>
                         <h3 className="headline-sm" style={{ marginTop: '2px' }}>
                           {trial.title}
                         </h3>
@@ -1012,31 +1191,91 @@ function App() {
                           SPONSOR: {trial.sponsor}
                         </span>
                       </div>
-                      <span className="status-pill status-pill--cyan">{trial.status || 'OPEN'}</span>
+                      <span className={`status-pill ${trial.schemaVersion === 2 ? 'status-pill--lime' : 'status-pill--cyan'}`}>
+                        {trial.schemaVersion === 2 ? 'SCHEMA_V2' : 'LEGACY_V1'}
+                      </span>
                     </div>
 
-                    <div className="criteria-pills">
-                      <div className="criteria-pill">
-                        <span className="cred-attr-k">Age Range</span>
-                        <span className="cred-attr-v tabular-nums">
-                          {trial.minAge}–{trial.maxAge}
-                        </span>
+                    {trial.protocolDescription && (
+                      <p className="body-muted" style={{ fontSize: '12.5px' }}>
+                        {trial.protocolDescription}
+                      </p>
+                    )}
+
+                    {trial.schemaVersion === 1 ? (
+                      <div className="criteria-pills">
+                        <div className="criteria-pill">
+                          <span className="cred-attr-k">Age Range</span>
+                          <span className="cred-attr-v tabular-nums">
+                            {trial.minAge}–{trial.maxAge}
+                          </span>
+                        </div>
+                        <div className="criteria-pill">
+                          <span className="cred-attr-k">Glucose (mg/dL)</span>
+                          <span className="cred-attr-v tabular-nums">
+                            {trial.minBiomarker}–{trial.maxBiomarker}
+                          </span>
+                        </div>
+                        <div className="criteria-pill">
+                          <span className="cred-attr-k">Diagnosis</span>
+                          <span className="cred-attr-v tabular-nums">{trial.requiredDiagnosis}</span>
+                        </div>
                       </div>
-                      <div className="criteria-pill">
-                        <span className="cred-attr-k">Biomarker</span>
-                        <span className="cred-attr-v tabular-nums">
-                          {trial.minBiomarker}–{trial.maxBiomarker}
-                        </span>
+                    ) : activeRevision ? (
+                      <>
+                        <div className="mono-sm" style={{ color: 'var(--on-surface-variant)' }}>
+                          CRITERIA HASH: {activeRevision.criteriaHash.slice(0, 18)}… · ROOT:{' '}
+                          {activeRevision.criteria.rootOperator}
+                        </div>
+
+                        {localEval && (
+                          <div className="eval-list">
+                            {localEval.groupResults.map((g, gi) => (
+                              <div className="eval-group" key={g.id}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                  <strong className="mono-sm" style={{ color: 'var(--accent-cyan)' }}>
+                                    {gi > 0 ? `${activeRevision.criteria.rootOperator} ` : ''}
+                                    {g.label} ({g.operator})
+                                  </strong>
+                                </div>
+                                {g.ruleResults.map((r) => (
+                                  <div className="eval-rule-row" key={r.id}>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                      <span style={{ fontSize: '12.5px', color: 'var(--on-surface)' }}>
+                                        {formatRuleSummary(r)}
+                                      </span>
+                                      <span style={{ fontSize: '11px', color: 'var(--on-surface-variant)' }}>
+                                        {r.reason}
+                                      </span>
+                                    </div>
+                                    <span className={`status-pill ${outcomeBadgeClass(r.outcome)}`}>{r.outcome}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {localEval?.hasReviewRules && (
+                          <div className="callout-banner callout-banner--warning">
+                            <IconInfo size={16} />
+                            <span style={{ fontSize: '12px' }}>
+                              This trial includes criteria requiring human coordinator review. Your ZK proof only
+                              verifies automated criteria; the match will be labeled{' '}
+                              <strong>REQUIRES_HUMAN_REVIEW</strong>.
+                            </span>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div className="callout-banner callout-banner--warning">
+                        <IconInfo size={16} />
+                        <span>This trial has no published revision available for matching yet.</span>
                       </div>
-                      <div className="criteria-pill">
-                        <span className="cred-attr-k">Diagnosis</span>
-                        <span className="cred-attr-v tabular-nums">{trial.requiredDiagnosis}</span>
-                      </div>
-                    </div>
+                    )}
                   </>
                 )}
 
-                {/* Proof Generation Progress Box */}
                 <div className="proof-progress-box">
                   <div className="proof-progress-header">
                     <span
@@ -1069,10 +1308,14 @@ function App() {
                     type="button"
                     className="btn btn--lime btn--lg btn--full"
                     onClick={prove}
-                    disabled={!trial || proofStage === 'generating'}
+                    disabled={
+                      !trial ||
+                      proofStage === 'generating' ||
+                      (trial.schemaVersion === 2 && (!activeRevision || activeRevision.zkRuleCount === 0))
+                    }
                   >
                     <IconMemory size={18} />
-                    {proofStage === 'generating' ? 'Generating Local Proof…' : 'Check Eligibility Locally'}
+                    {proofStage === 'generating' ? 'Generating Local Proof…' : 'Check & Prove Locally'}
                   </button>
 
                   <button
@@ -1091,7 +1334,6 @@ function App() {
         )}
       </main>
 
-      {/* Mobile Bottom Navigation (patient_vault.html) */}
       <nav aria-label="Wallet navigation" className="mobile-bottom-nav">
         <button
           type="button"

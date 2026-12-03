@@ -11,7 +11,7 @@ const exists=p=>fs.existsSync(path.join(root,p));
 const required=[
   'apps/admin/src/main.jsx','apps/hospital/src/main.jsx','apps/patient/src/main.jsx','apps/researcher/src/main.jsx',
   'server/src/index.js','server/src/database.js','server/src/auth.js','server/src/issuer.js',
-  'contracts/contracts/MatchRegistry.sol','circuits/eligibility.circom','requirements.txt','docs/SQLITE.md'
+  'contracts/contracts/MatchRegistry.sol','contracts/contracts/Groth16VerifierV2.sol','circuits/eligibility.circom','circuits/eligibility_v2.circom','apps/shared/criteria.js','server/src/zkPoseidon.js','requirements.txt','docs/SQLITE.md','docs/CRITERIA-SCHEMA.md'
 ];
 for(const p of required) ok(`required file: ${p}`,exists(p));
 
@@ -40,7 +40,7 @@ const database=text('server/src/database.js');
 ok('project-local SQLite database',database.includes("'data', 'aarogyan.sqlite'") && !database.includes('process.env.DATABASE_PATH'));
 ok('raw handoff credential table removed',!database.includes('credential_json'));
 
-for(const p of ['server/src/index.js','server/src/database.js','server/src/auth.js','server/src/issuer.js','server/src/store.js','server/src/credentialStore.js','server/src/handoffStore.js','server/src/chain.js','scripts/setup-env.mjs']){
+for(const p of ['apps/shared/criteria.js','server/src/index.js','server/src/database.js','server/src/auth.js','server/src/issuer.js','server/src/zkPoseidon.js','server/src/store.js','server/src/credentialStore.js','server/src/handoffStore.js','server/src/chain.js','scripts/setup-env.mjs']){
   try { execFileSync(process.execPath,['--check',path.join(root,p)],{stdio:'pipe'}); ok(`node syntax: ${p}`,true); }
   catch(e){ ok(`node syntax: ${p}`,false,String(e.stderr||e.message)); }
 }

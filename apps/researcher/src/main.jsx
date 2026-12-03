@@ -1,22 +1,92 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { IconEmpty, IconInfo, IconLogout, IconRefresh, IconScience, IconVisibilityOff } from '../../shared/Icons.jsx';
+import {
+  ATTRIBUTE_BY_ID,
+  ATTRIBUTE_REGISTRY,
+  MAX_IN_SET_CODES,
+  MAX_ZK_GROUPS,
+  MAX_ZK_RULES,
+  formatRuleSummary,
+  normalizeAndValidateCriteria,
+} from '../../shared/criteria.js';
+import {
+  IconAdd,
+  IconEmpty,
+  IconInfo,
+  IconLock,
+  IconLogout,
+  IconRefresh,
+  IconScience,
+  IconVisibilityOff,
+} from '../../shared/Icons.jsx';
 import './styles.css';
 
 const API = import.meta.env.VITE_API_URL || '';
-const initial = {
-  title: '',
-  sponsor: '',
-  minAge: 18,
-  maxAge: 65,
-  minBiomarker: 70,
-  maxBiomarker: 140,
-  requiredDiagnosis: 101,
-};
+
+function makeDefaultRule(attributeId = 'age_years') {
+  const attr = ATTRIBUTE_BY_ID[attributeId] || ATTRIBUTE_REGISTRY[0];
+  const id = `r-${Math.random().toString(36).slice(2, 7)}`;
+  if (attr.support === 'review_only') {
+    return { id, attributeId: attr.id, operator: 'review_required', note: '' };
+  }
+  if (attr.support === 'unsupported') {
+    return { id, attributeId: attr.id, operator: 'unsupported', note: '' };
+  }
+  if (attr.dataType === 'number') {
+    if (attr.id === 'age_years') return { id, attributeId: attr.id, operator: 'between', min: 18, max: 65 };
+    if (attr.id === 'fasting_glucose_mg_dl') {
+      return { id, attributeId: attr.id, operator: 'between', min: 70, max: 140 };
+    }
+    if (attr.id === 'hba1c_percent') return { id, attributeId: attr.id, operator: '<=', value: 9.0 };
+    return { id, attributeId: attr.id, operator: 'between', min: attr.min, max: attr.max };
+  }
+  if (attr.dataType === 'boolean') {
+    return { id, attributeId: attr.id, operator: 'is_false' };
+  }
+  if (attr.dataType === 'coded') {
+    const firstCode = attr.options?.[0]?.code ?? 101;
+    return { id, attributeId: attr.id, operator: '==', value: firstCode, values: [firstCode] };
+  }
+  if (attr.dataType === 'date') {
+    const today = new Date().toISOString().slice(0, 10);
+    return { id, attributeId: attr.id, operator: 'on_or_after', value: today, min: today, max: today };
+  }
+  return { id, attributeId: attr.id, operator: '==' };
+}
+
+function makeInitialForm() {
+  return {
+    title: '',
+    sponsor: '',
+    protocolDescription: '',
+    criteria: {
+      schemaVersion: 2,
+      rootOperator: 'AND',
+      groups: [
+        {
+          id: 'group-1',
+          label: 'Core Clinical Inclusion',
+          operator: 'AND',
+          rules: [
+            makeDefaultRule('age_years'),
+            makeDefaultRule('fasting_glucose_mg_dl'),
+            makeDefaultRule('diagnosis_code'),
+          ],
+        },
+      ],
+    },
+  };
+}
 
 function verificationPillClass(v) {
   if (v === 'ON_CHAIN') return 'status-pill--success';
   if (v === 'DEMO_ONLY') return 'status-pill--warning';
+  return 'status-pill--cyan';
+}
+
+function eligibilityPillClass(status) {
+  if (status === 'VERIFIED_ELIGIBLE') return 'status-pill--success';
+  if (status === 'REQUIRES_HUMAN_REVIEW') return 'status-pill--warning';
   return 'status-pill--cyan';
 }
 
@@ -28,11 +98,13 @@ function App() {
   const [trials, setTrials] = useState([]);
   const [matches, setMatches] = useState([]);
   const [selectedTrialId, setSelectedTrialId] = useState(null);
-  const [form, setForm] = useState(initial);
+  const [editingTarget, setEditingTarget] = useState(null); // null | { mode: 'editDraft' | 'newRevision', trialId, revision? }
+  const [form, setForm] = useState(makeInitialForm);
+  const [customCodeInputs, setCustomCodeInputs] = useState({});
   const [message, setMessage] = useState('');
   const [messageTone, setMessageTone] = useState('info');
   const [signingIn, setSigningIn] = useState(false);
-  const [publishing, setPublishing] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const auth = () => ({
     'Content-Type': 'application/json',
@@ -50,6 +122,7 @@ function App() {
     setUser(null);
     setMatches([]);
     setSelectedTrialId(null);
+    setEditingTarget(null);
   }
 
   async function refresh(explicitToken) {
@@ -144,30 +217,262 @@ function App() {
     return () => clearInterval(id);
   }, [token, user]);
 
-  async function submit(e) {
-    e.preventDefault();
-    setPublishing(true);
+  // Live validation & circuit budget preview
+  const preview = useMemo(() => {
     try {
-      const body = Object.fromEntries(
-        Object.entries(form).map(([k, v]) => (['title', 'sponsor'].includes(k) ? [k, v] : [k, Number(v)]))
-      );
-      const r = await fetch(`${API}/api/trials`, {
+      const res = normalizeAndValidateCriteria(form.criteria);
+      return { valid: true, error: '', ...res };
+    } catch (err) {
+      return {
+        valid: false,
+        error: err.message,
+        zkRuleCount: 0,
+        reviewRuleCount: 0,
+        unsupportedRuleCount: 0,
+        hasReviewRules: false,
+        criteria: form.criteria,
+      };
+    }
+  }, [form.criteria]);
+
+  function updateCriteria(updater) {
+    setForm((prev) => ({ ...prev, criteria: updater(prev.criteria) }));
+  }
+
+  function addGroup() {
+    updateCriteria((c) => ({
+      ...c,
+      groups: [
+        ...c.groups,
+        {
+          id: `group-${c.groups.length + 1}-${Date.now().toString(36)}`,
+          label: `Rule Group ${c.groups.length + 1}`,
+          operator: 'AND',
+          rules: [makeDefaultRule('hba1c_percent')],
+        },
+      ],
+    }));
+  }
+
+  function removeGroup(gi) {
+    updateCriteria((c) => ({
+      ...c,
+      groups: c.groups.filter((_, idx) => idx !== gi),
+    }));
+  }
+
+  function updateGroup(gi, patch) {
+    updateCriteria((c) => ({
+      ...c,
+      groups: c.groups.map((g, idx) => (idx === gi ? { ...g, ...patch } : g)),
+    }));
+  }
+
+  function addRule(gi) {
+    updateCriteria((c) => ({
+      ...c,
+      groups: c.groups.map((g, idx) =>
+        idx === gi ? { ...g, rules: [...g.rules, makeDefaultRule('hba1c_percent')] } : g
+      ),
+    }));
+  }
+
+  function removeRule(gi, ri) {
+    updateCriteria((c) => ({
+      ...c,
+      groups: c.groups.map((g, idx) =>
+        idx === gi ? { ...g, rules: g.rules.filter((_, rIdx) => rIdx !== ri) } : g
+      ),
+    }));
+  }
+
+  function replaceRuleAttribute(gi, ri, attributeId) {
+    updateCriteria((c) => ({
+      ...c,
+      groups: c.groups.map((g, idx) =>
+        idx === gi
+          ? {
+              ...g,
+              rules: g.rules.map((r, rIdx) => (rIdx === ri ? makeDefaultRule(attributeId) : r)),
+            }
+          : g
+      ),
+    }));
+  }
+
+  function updateRule(gi, ri, patch) {
+    updateCriteria((c) => ({
+      ...c,
+      groups: c.groups.map((g, idx) =>
+        idx === gi
+          ? {
+              ...g,
+              rules: g.rules.map((r, rIdx) => (rIdx === ri ? { ...r, ...patch } : r)),
+            }
+          : g
+      ),
+    }));
+  }
+
+  function toggleSetCode(gi, ri, code) {
+    const rule = form.criteria.groups[gi]?.rules[ri];
+    if (!rule) return;
+    const current = Array.isArray(rule.values) ? [...rule.values] : [];
+    const exists = current.includes(code);
+    let next;
+    if (exists) {
+      next = current.filter((x) => x !== code);
+    } else {
+      if (current.length >= MAX_IN_SET_CODES) {
+        notify(`At most ${MAX_IN_SET_CODES} codes can be selected per rule.`, 'error');
+        return;
+      }
+      next = [...current, code];
+    }
+    updateRule(gi, ri, { values: next });
+  }
+
+  function startEditDraft(trial, rev) {
+    setEditingTarget({ mode: 'editDraft', trialId: trial.id, revision: rev.revision });
+    setForm({
+      title: trial.title,
+      sponsor: trial.sponsor,
+      protocolDescription: rev.protocolDescription || trial.protocolDescription || '',
+      criteria: structuredClone(rev.criteria),
+    });
+    notify(`Loaded Trial #${trial.id} Draft Revision #${rev.revision} into builder.`, 'info');
+  }
+
+  function startNewRevision(trial, rev) {
+    setEditingTarget({ mode: 'newRevision', trialId: trial.id, baseRevision: rev.revision });
+    setForm({
+      title: trial.title,
+      sponsor: trial.sponsor,
+      protocolDescription: rev.protocolDescription || trial.protocolDescription || '',
+      criteria: structuredClone(rev.criteria),
+    });
+    notify(
+      `Cloning published Revision #${rev.revision} of Trial #${trial.id} into a new editable revision.`,
+      'info'
+    );
+  }
+
+  function cancelEditing() {
+    setEditingTarget(null);
+    setForm(makeInitialForm());
+  }
+
+  async function saveTrialOrRevision(publishNow) {
+    if (!preview.valid) {
+      notify(preview.error, 'error');
+      return;
+    }
+    setSaving(true);
+    try {
+      if (!editingTarget) {
+        if (!form.title.trim() || !form.sponsor.trim()) {
+          notify('Trial Title and Sponsor Organization are required.', 'error');
+          return;
+        }
+        const r = await fetch(`${API}/api/trials`, {
+          method: 'POST',
+          headers: auth(),
+          body: JSON.stringify({
+            title: form.title.trim(),
+            sponsor: form.sponsor.trim(),
+            protocolDescription: form.protocolDescription.trim(),
+            publishNow,
+            criteria: preview.criteria,
+          }),
+        });
+        const x = await r.json();
+        if (!r.ok) {
+          notify(x.error || 'Could not create trial', 'error');
+          return;
+        }
+        setForm(makeInitialForm());
+        notify(
+          `Trial #${x.id} created (${publishNow ? 'Revision #1 PUBLISHED' : 'Revision #1 saved as DRAFT'}).`,
+          'success'
+        );
+        refresh(token);
+      } else if (editingTarget.mode === 'editDraft') {
+        const { trialId, revision } = editingTarget;
+        const r = await fetch(`${API}/api/trials/${trialId}/revisions/${revision}`, {
+          method: 'PUT',
+          headers: auth(),
+          body: JSON.stringify({
+            protocolDescription: form.protocolDescription.trim(),
+            criteria: preview.criteria,
+          }),
+        });
+        const x = await r.json();
+        if (!r.ok) {
+          notify(x.error || 'Could not update draft revision', 'error');
+          return;
+        }
+        if (publishNow) {
+          const pubRes = await fetch(`${API}/api/trials/${trialId}/revisions/${revision}/publish`, {
+            method: 'POST',
+            headers: auth(),
+          });
+          const pubJson = await pubRes.json();
+          if (!pubRes.ok) {
+            notify(pubJson.error || 'Saved draft, but publish failed', 'error');
+            refresh(token);
+            return;
+          }
+          cancelEditing();
+          notify(`Trial #${trialId} Revision #${revision} published immutably.`, 'success');
+        } else {
+          notify(`Saved changes to Trial #${trialId} Draft Revision #${revision}.`, 'success');
+        }
+        refresh(token);
+      } else if (editingTarget.mode === 'newRevision') {
+        const { trialId } = editingTarget;
+        const r = await fetch(`${API}/api/trials/${trialId}/revisions`, {
+          method: 'POST',
+          headers: auth(),
+          body: JSON.stringify({
+            protocolDescription: form.protocolDescription.trim(),
+            publishNow,
+            criteria: preview.criteria,
+          }),
+        });
+        const x = await r.json();
+        if (!r.ok) {
+          notify(x.error || 'Could not create revision', 'error');
+          return;
+        }
+        cancelEditing();
+        notify(
+          `Created Trial #${trialId} Revision #${x.revision} (${publishNow ? 'PUBLISHED' : 'DRAFT'}).`,
+          'success'
+        );
+        refresh(token);
+      }
+    } catch (err) {
+      notify(err.message || 'Save failed', 'error');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function publishExistingDraft(trialId, revision) {
+    try {
+      const r = await fetch(`${API}/api/trials/${trialId}/revisions/${revision}/publish`, {
         method: 'POST',
         headers: auth(),
-        body: JSON.stringify(body),
       });
       const x = await r.json();
       if (!r.ok) {
-        notify(x.error || 'Could not create trial', 'error');
+        notify(x.error || 'Could not publish draft revision', 'error');
         return;
       }
-      setForm(initial);
-      notify(`Trial #${x.id} published to open registry.`, 'success');
+      notify(`Trial #${trialId} Revision #${revision} is now PUBLISHED and immutable.`, 'success');
       refresh(token);
     } catch (err) {
-      notify(err.message || 'Could not create trial', 'error');
-    } finally {
-      setPublishing(false);
+      notify(err.message || 'Publish failed', 'error');
     }
   }
 
@@ -210,7 +515,7 @@ function App() {
             </div>
 
             <p className="body-muted">
-              Authenticated research organizations can publish eligibility criteria and receive verified anonymous
+              Authenticated research organizations can author versioned eligibility criteria and receive anonymous
               matches without raw patient records.
             </p>
 
@@ -263,6 +568,12 @@ function App() {
   }
   const filteredMatches =
     selectedTrialId == null ? matches : matches.filter((m) => Number(m.trialId) === Number(selectedTrialId));
+
+  const verifiedEligibleCount = filteredMatches.filter((m) => m.eligibilityStatus === 'VERIFIED_ELIGIBLE').length;
+  const reviewRequiredCount = filteredMatches.filter(
+    (m) => m.eligibilityStatus === 'REQUIRES_HUMAN_REVIEW'
+  ).length;
+  const legacyCount = filteredMatches.filter((m) => m.eligibilityStatus === 'LEGACY_V1').length;
 
   return (
     <div className="cyber-shell">
@@ -319,114 +630,498 @@ function App() {
         )}
 
         <div className="researcher-grid">
-          {/* Left: Create Trial Criteria Form + Open Trials */}
+          {/* Left: Structured Criteria Builder + Open Trials & Revision History */}
           <section className="researcher-col-left">
             <div className="surface-card">
-              <div>
-                <span className="eyebrow-mono">ZK_CRITERIA_BUILDER</span>
-                <h1 className="headline-md">Publish Trial Criteria</h1>
+              <div className="card-header card-header--divided">
+                <div>
+                  <span className="eyebrow-mono">
+                    {editingTarget
+                      ? editingTarget.mode === 'editDraft'
+                        ? `EDITING_DRAFT // TRIAL #${editingTarget.trialId} REV #${editingTarget.revision}`
+                        : `NEW_REVISION // TRIAL #${editingTarget.trialId} (FROM REV #${editingTarget.baseRevision})`
+                      : 'ZK_CRITERIA_BUILDER // SCHEMA_V2'}
+                  </span>
+                  <h1 className="headline-md">
+                    {editingTarget ? 'Revise Trial Eligibility Criteria' : 'Build & Publish Trial Criteria'}
+                  </h1>
+                </div>
+                {editingTarget && (
+                  <button type="button" className="btn btn--sm" onClick={cancelEditing}>
+                    New Trial Instead
+                  </button>
+                )}
               </div>
 
-              <form className="form-stack" onSubmit={submit}>
+              <div className="form-stack">
+                {!editingTarget && (
+                  <div className="form-grid-2">
+                    <label className="field-group">
+                      <span className="field-label">Trial Title</span>
+                      <input
+                        className="input-control"
+                        required
+                        placeholder="e.g. Precision Glycemic Cohort"
+                        value={form.title}
+                        onChange={(e) => setForm({ ...form, title: e.target.value })}
+                      />
+                    </label>
+                    <label className="field-group">
+                      <span className="field-label">Sponsor Organization</span>
+                      <input
+                        className="input-control"
+                        required
+                        placeholder="e.g. BioGenix Clinical Labs"
+                        value={form.sponsor}
+                        onChange={(e) => setForm({ ...form, sponsor: e.target.value })}
+                      />
+                    </label>
+                  </div>
+                )}
+
                 <label className="field-group">
-                  <span className="field-label">Trial Title</span>
-                  <input
+                  <span className="field-label">
+                    Protocol Description (Human-Readable Summary Only — Never Evaluated Automatically)
+                  </span>
+                  <textarea
                     className="input-control"
-                    required
-                    placeholder="e.g. Targeted Immunotherapy Phase II"
-                    value={form.title}
-                    onChange={(e) => setForm({ ...form, title: e.target.value })}
+                    rows={2}
+                    placeholder="Optional clinical context for patients and coordinators..."
+                    value={form.protocolDescription}
+                    onChange={(e) => setForm({ ...form, protocolDescription: e.target.value })}
                   />
                 </label>
 
-                <label className="field-group">
-                  <span className="field-label">Sponsor Organization</span>
-                  <input
-                    className="input-control"
-                    required
-                    placeholder="e.g. BioGenix Clinical Labs"
-                    value={form.sponsor}
-                    onChange={(e) => setForm({ ...form, sponsor: e.target.value })}
-                  />
-                </label>
-
-                <div className="form-grid-2">
-                  <label className="field-group">
-                    <span className="field-label">Min Age</span>
-                    <input
-                      className="input-control input-control--mono"
-                      type="number"
-                      required
-                      min="0"
-                      max="120"
-                      value={form.minAge}
-                      onChange={(e) => setForm({ ...form, minAge: e.target.value })}
-                    />
+                {/* Root AND / OR combinator */}
+                <div className="card-header" style={{ alignItems: 'center' }}>
+                  <label className="field-group" style={{ flex: 1 }}>
+                    <span className="field-label">Combine Rule Groups With</span>
+                    <select
+                      className="input-control"
+                      value={form.criteria.rootOperator}
+                      onChange={(e) => updateCriteria((c) => ({ ...c, rootOperator: e.target.value }))}
+                    >
+                      <option value="AND">ALL Groups Must Pass (AND)</option>
+                      <option value="OR">ANY Group May Pass (OR)</option>
+                    </select>
                   </label>
-                  <label className="field-group">
-                    <span className="field-label">Max Age</span>
-                    <input
-                      className="input-control input-control--mono"
-                      type="number"
-                      required
-                      min="0"
-                      max="120"
-                      value={form.maxAge}
-                      onChange={(e) => setForm({ ...form, maxAge: e.target.value })}
-                    />
-                  </label>
+                  <button
+                    type="button"
+                    className="btn btn--sm"
+                    style={{ marginTop: '20px' }}
+                    onClick={addGroup}
+                  >
+                    <IconAdd size={15} />
+                    Add Rule Group
+                  </button>
                 </div>
 
-                <div className="form-grid-2">
-                  <label className="field-group">
-                    <span className="field-label">Min Biomarker</span>
-                    <input
-                      className="input-control input-control--mono"
-                      type="number"
-                      required
-                      min="0"
-                      max="65535"
-                      value={form.minBiomarker}
-                      onChange={(e) => setForm({ ...form, minBiomarker: e.target.value })}
-                    />
-                  </label>
-                  <label className="field-group">
-                    <span className="field-label">Max Biomarker</span>
-                    <input
-                      className="input-control input-control--mono"
-                      type="number"
-                      required
-                      min="0"
-                      max="65535"
-                      value={form.maxBiomarker}
-                      onChange={(e) => setForm({ ...form, maxBiomarker: e.target.value })}
-                    />
-                  </label>
+                {/* Rule Groups */}
+                {form.criteria.groups.map((g, gi) => (
+                  <div className="builder-group-card" key={g.id}>
+                    <div className="builder-group-head">
+                      <input
+                        className="input-control"
+                        style={{ flex: '1 1 180px', minHeight: '36px' }}
+                        aria-label={`Group ${gi + 1} label`}
+                        value={g.label}
+                        onChange={(e) => updateGroup(gi, { label: e.target.value })}
+                      />
+                      <select
+                        className="input-control input-control--mono"
+                        style={{ width: 'auto', minHeight: '36px' }}
+                        aria-label={`Group ${gi + 1} operator`}
+                        value={g.operator}
+                        onChange={(e) => updateGroup(gi, { operator: e.target.value })}
+                      >
+                        <option value="AND">Match ALL rules (AND)</option>
+                        <option value="OR">Match ANY rule (OR)</option>
+                      </select>
+                      {form.criteria.groups.length > 1 && (
+                        <button type="button" className="btn btn--sm btn--danger-soft" onClick={() => removeGroup(gi)}>
+                          Remove
+                        </button>
+                      )}
+                    </div>
+
+                    {g.rules.map((r, ri) => {
+                      const attr = ATTRIBUTE_BY_ID[r.attributeId] || ATTRIBUTE_REGISTRY[0];
+                      const supportClass =
+                        attr.support === 'review_only'
+                          ? 'builder-rule-card--review'
+                          : attr.support === 'unsupported'
+                          ? 'builder-rule-card--unsupported'
+                          : '';
+                      const codeInputKey = `${gi}-${ri}`;
+
+                      return (
+                        <div className={`builder-rule-card ${supportClass}`} key={r.id}>
+                          <div className="builder-rule-row">
+                            <select
+                              className="input-control"
+                              value={r.attributeId}
+                              onChange={(e) => replaceRuleAttribute(gi, ri, e.target.value)}
+                            >
+                              <optgroup label="ZK-Verifiable (Hospital-Signed & Circuit-Proven)">
+                                {ATTRIBUTE_REGISTRY.filter((a) => a.support === 'zk_verifiable').map((a) => (
+                                  <option key={a.id} value={a.id}>
+                                    {a.label} {a.unit && a.dataType === 'number' ? `(${a.unit})` : ''}
+                                  </option>
+                                ))}
+                              </optgroup>
+                              <optgroup label="Human Review Only (Not ZK-Verified)">
+                                {ATTRIBUTE_REGISTRY.filter((a) => a.support === 'review_only').map((a) => (
+                                  <option key={a.id} value={a.id}>
+                                    {a.label}
+                                  </option>
+                                ))}
+                              </optgroup>
+                              <optgroup label="Unsupported (No Trusted Credential Data)">
+                                {ATTRIBUTE_REGISTRY.filter((a) => a.support === 'unsupported').map((a) => (
+                                  <option key={a.id} value={a.id}>
+                                    {a.label}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            </select>
+
+                            {attr.support === 'zk_verifiable' ? (
+                              <select
+                                className="input-control input-control--mono"
+                                value={r.operator}
+                                onChange={(e) => updateRule(gi, ri, { operator: e.target.value })}
+                              >
+                                {attr.operators.map((op) => (
+                                  <option key={op} value={op}>
+                                    {op === 'is_true'
+                                      ? 'Must be Yes (Verified)'
+                                      : op === 'is_false'
+                                      ? 'Must be No (Verified)'
+                                      : op === 'between'
+                                      ? 'Between (inclusive)'
+                                      : op === 'between_dates'
+                                      ? 'Between Dates'
+                                      : op === 'on_or_after'
+                                      ? 'On or After Date'
+                                      : op === 'on_or_before'
+                                      ? 'On or Before Date'
+                                      : op}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span
+                                className={`status-pill ${
+                                  attr.support === 'review_only' ? 'status-pill--warning' : 'status-pill--error'
+                                }`}
+                              >
+                                {attr.support === 'review_only' ? 'REQUIRES_HUMAN_REVIEW' : 'UNSUPPORTED'}
+                              </span>
+                            )}
+
+                            {g.rules.length > 1 && (
+                              <button
+                                type="button"
+                                className="btn btn--sm btn--danger-soft"
+                                onClick={() => removeRule(gi, ri)}
+                              >
+                                ×
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Typed Value Editors */}
+                          {attr.support === 'zk_verifiable' && attr.dataType === 'number' && (
+                            <div className="form-grid-2">
+                              {r.operator === 'between' ? (
+                                <>
+                                  <label className="field-group">
+                                    <span className="field-label">Min ({attr.unit})</span>
+                                    <input
+                                      type="number"
+                                      step={attr.step || 1}
+                                      min={attr.min}
+                                      max={attr.max}
+                                      className="input-control input-control--mono"
+                                      value={r.min ?? ''}
+                                      onChange={(e) => updateRule(gi, ri, { min: e.target.value })}
+                                    />
+                                  </label>
+                                  <label className="field-group">
+                                    <span className="field-label">Max ({attr.unit})</span>
+                                    <input
+                                      type="number"
+                                      step={attr.step || 1}
+                                      min={attr.min}
+                                      max={attr.max}
+                                      className="input-control input-control--mono"
+                                      value={r.max ?? ''}
+                                      onChange={(e) => updateRule(gi, ri, { max: e.target.value })}
+                                    />
+                                  </label>
+                                </>
+                              ) : (
+                                <label className="field-group">
+                                  <span className="field-label">Value ({attr.unit})</span>
+                                  <input
+                                    type="number"
+                                    step={attr.step || 1}
+                                    min={attr.min}
+                                    max={attr.max}
+                                    className="input-control input-control--mono"
+                                    value={r.value ?? ''}
+                                    onChange={(e) => updateRule(gi, ri, { value: e.target.value })}
+                                  />
+                                </label>
+                              )}
+                            </div>
+                          )}
+
+                          {attr.support === 'zk_verifiable' && attr.dataType === 'coded' && (
+                            <>
+                              {r.operator === '==' || r.operator === '!=' ? (
+                                <div className="form-grid-2">
+                                  <select
+                                    className="input-control input-control--mono"
+                                    value={
+                                      attr.options?.some((o) => o.code === Number(r.value))
+                                        ? String(r.value)
+                                        : 'custom'
+                                    }
+                                    onChange={(e) => {
+                                      if (e.target.value !== 'custom') {
+                                        updateRule(gi, ri, { value: Number(e.target.value) });
+                                      }
+                                    }}
+                                  >
+                                    {attr.options?.map((o) => (
+                                      <option key={o.code} value={o.code}>
+                                        {o.label}
+                                      </option>
+                                    ))}
+                                    {attr.id === 'diagnosis_code' && <option value="custom">Custom code…</option>}
+                                  </select>
+                                  {attr.id === 'diagnosis_code' && (
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      max="65535"
+                                      className="input-control input-control--mono"
+                                      value={r.value ?? 101}
+                                      onChange={(e) => updateRule(gi, ri, { value: Number(e.target.value) })}
+                                    />
+                                  )}
+                                </div>
+                              ) : (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                                  <div className="code-chips">
+                                    {attr.options?.map((o) => {
+                                      const active = (r.values || []).includes(o.code);
+                                      return (
+                                        <button
+                                          type="button"
+                                          key={o.code}
+                                          className={`code-chip ${active ? 'code-chip--active' : ''}`}
+                                          onClick={() => toggleSetCode(gi, ri, o.code)}
+                                        >
+                                          {o.label}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                  {attr.id === 'diagnosis_code' && (
+                                    <div style={{ display: 'flex', gap: '6px' }}>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        max="65535"
+                                        placeholder="Add custom code (0–65535)"
+                                        className="input-control input-control--mono"
+                                        style={{ minHeight: '34px' }}
+                                        value={customCodeInputs[codeInputKey] || ''}
+                                        onChange={(e) =>
+                                          setCustomCodeInputs((p) => ({ ...p, [codeInputKey]: e.target.value }))
+                                        }
+                                      />
+                                      <button
+                                        type="button"
+                                        className="btn btn--sm"
+                                        onClick={() => {
+                                          const n = Number(customCodeInputs[codeInputKey]);
+                                          if (Number.isInteger(n) && n >= 0 && n <= 65535) {
+                                            toggleSetCode(gi, ri, n);
+                                            setCustomCodeInputs((p) => ({ ...p, [codeInputKey]: '' }));
+                                          }
+                                        }}
+                                      >
+                                        Add
+                                      </button>
+                                    </div>
+                                  )}
+                                  <span className="mono-sm" style={{ color: 'var(--on-surface-variant)' }}>
+                                    Selected ({(r.values || []).length}/{MAX_IN_SET_CODES}):{' '}
+                                    {(r.values || []).join(', ') || 'None'}
+                                  </span>
+                                </div>
+                              )}
+                            </>
+                          )}
+
+                          {attr.support === 'zk_verifiable' && attr.dataType === 'date' && (
+                            <div className="form-grid-2">
+                              {r.operator === 'between_dates' ? (
+                                <>
+                                  <label className="field-group">
+                                    <span className="field-label">From Date</span>
+                                    <input
+                                      type="date"
+                                      className="input-control input-control--mono"
+                                      value={r.min || ''}
+                                      onChange={(e) => updateRule(gi, ri, { min: e.target.value })}
+                                    />
+                                  </label>
+                                  <label className="field-group">
+                                    <span className="field-label">To Date</span>
+                                    <input
+                                      type="date"
+                                      className="input-control input-control--mono"
+                                      value={r.max || ''}
+                                      onChange={(e) => updateRule(gi, ri, { max: e.target.value })}
+                                    />
+                                  </label>
+                                </>
+                              ) : (
+                                <label className="field-group">
+                                  <span className="field-label">Assessment Date</span>
+                                  <input
+                                    type="date"
+                                    className="input-control input-control--mono"
+                                    value={r.value || ''}
+                                    onChange={(e) => updateRule(gi, ri, { value: e.target.value })}
+                                  />
+                                </label>
+                              )}
+                            </div>
+                          )}
+
+                          {attr.support !== 'zk_verifiable' && (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                              <span className="field-hint">{attr.trustedSource}</span>
+                              <input
+                                type="text"
+                                className="input-control"
+                                placeholder="Coordinator review note (e.g. Verify informed consent & region eligibility)"
+                                value={r.note || ''}
+                                onChange={(e) => updateRule(gi, ri, { note: e.target.value })}
+                              />
+                            </div>
+                          )}
+
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <span className="mono-sm" style={{ color: 'var(--on-surface-variant)' }}>
+                              Source: {attr.trustedSource}
+                            </span>
+                            <span
+                              className={`status-pill ${
+                                attr.support === 'zk_verifiable'
+                                  ? 'status-pill--lime'
+                                  : attr.support === 'review_only'
+                                  ? 'status-pill--warning'
+                                  : 'status-pill--error'
+                              }`}
+                            >
+                              {attr.support === 'zk_verifiable' ? 'ZK_VERIFIABLE' : 'HUMAN_REVIEW'}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    <button type="button" className="btn btn--sm" onClick={() => addRule(gi)}>
+                      <IconAdd size={14} />
+                      Add Rule to {g.label || `Group ${gi + 1}`}
+                    </button>
+                  </div>
+                ))}
+
+                {/* Live Criteria Preview & Validation */}
+                <div className="preview-box">
+                  <div className="card-header" style={{ alignItems: 'center' }}>
+                    <span className="eyebrow-mono">CRITERIA_PREVIEW // CIRCUIT_BUDGET</span>
+                    <span className="mono-sm tabular-nums" style={{ color: 'var(--accent-lime)' }}>
+                      ZK RULES: {preview.zkRuleCount}/{MAX_ZK_RULES} · GROUPS: {form.criteria.groups.length}/
+                      {MAX_ZK_GROUPS}
+                    </span>
+                  </div>
+
+                  {!preview.valid ? (
+                    <div className="callout-banner callout-banner--error">
+                      <IconInfo size={16} />
+                      <span>{preview.error}</span>
+                    </div>
+                  ) : (
+                    <>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        {preview.criteria.groups.map((g, gi) => (
+                          <div key={g.id} className="mono-sm" style={{ color: 'var(--on-surface)' }}>
+                            <strong style={{ color: 'var(--accent-lime)' }}>
+                              {gi > 0 ? `${preview.criteria.rootOperator} ` : ''}({g.label || `Group ${gi + 1}`})
+                            </strong>
+                            : {g.rules.map(formatRuleSummary).join(` ${g.operator} `)}
+                          </div>
+                        ))}
+                      </div>
+
+                      <div
+                        className={`callout-banner ${
+                          preview.zkRuleCount === 0
+                            ? 'callout-banner--error'
+                            : preview.hasReviewRules
+                            ? 'callout-banner--warning'
+                            : 'callout-banner--success'
+                        }`}
+                      >
+                        <IconInfo size={16} />
+                        <span>
+                          {preview.zkRuleCount === 0
+                            ? 'No ZK-verifiable rules: automated ZK proofs cannot be generated for this revision.'
+                            : preview.hasReviewRules
+                            ? 'Includes Human Review / Unsupported rules: matches will be labeled REQUIRES_HUMAN_REVIEW, never VERIFIED_ELIGIBLE.'
+                            : 'All rules are ZK-verifiable: valid patient proofs will be labeled VERIFIED_ELIGIBLE.'}
+                        </span>
+                      </div>
+                    </>
+                  )}
                 </div>
 
-                <label className="field-group">
-                  <span className="field-label">Required Diagnosis Code</span>
-                  <input
-                    className="input-control input-control--mono"
-                    type="number"
-                    required
-                    min="0"
-                    max="65535"
-                    value={form.requiredDiagnosis}
-                    onChange={(e) => setForm({ ...form, requiredDiagnosis: e.target.value })}
-                  />
-                </label>
-
-                <button type="submit" className="btn btn--lime btn--lg btn--full" disabled={publishing}>
-                  {publishing ? 'Publishing…' : 'Publish Trial Criteria'}
-                </button>
-              </form>
+                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ flex: 1 }}
+                    disabled={saving || !preview.valid}
+                    onClick={() => saveTrialOrRevision(false)}
+                  >
+                    {editingTarget?.mode === 'editDraft' ? 'Save Draft' : 'Save as Draft Revision'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--lime"
+                    style={{ flex: 1 }}
+                    disabled={saving || !preview.valid}
+                    onClick={() => saveTrialOrRevision(true)}
+                  >
+                    <IconLock size={15} />
+                    {editingTarget ? 'Publish Immutable Revision' : 'Create & Publish Rev #1'}
+                  </button>
+                </div>
+              </div>
             </div>
 
-            {/* Open Trials List */}
+            {/* Open Trials & Revision History */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <div className="card-header" style={{ alignItems: 'center' }}>
-                <h2 className="headline-sm">Open Trials</h2>
+                <h2 className="headline-sm">Open Trials &amp; Revision History</h2>
                 {selectedTrialId != null && (
                   <button type="button" className="btn btn--sm" onClick={() => setSelectedTrialId(null)}>
                     Show All Matches
@@ -444,27 +1139,117 @@ function App() {
                   {trials.map((t) => {
                     const count = trialMatchCounts[t.id] || 0;
                     const isSelected = Number(selectedTrialId) === Number(t.id);
+                    const revs = t.revisions || [];
+
                     return (
-                      <button
-                        type="button"
-                        key={t.id}
-                        className={`trial-card ${isSelected ? 'trial-card--selected' : ''}`}
-                        onClick={() => setSelectedTrialId(isSelected ? null : t.id)}
-                      >
-                        <div className="trial-card-main">
-                          <span className="trial-card-code">
-                            TRIAL #{t.id} · {t.sponsor}
-                          </span>
-                          <span className="trial-card-title">{t.title}</span>
-                          <span className="trial-card-meta tabular-nums">
-                            Age {t.minAge}–{t.maxAge} · Biomarker {t.minBiomarker}–{t.maxBiomarker} · Dx{' '}
-                            {t.requiredDiagnosis}
+                      <div key={t.id} className={`trial-card ${isSelected ? 'trial-card--selected' : ''}`}>
+                        <div className="trial-card-top">
+                          <div
+                            className="trial-card-main"
+                            style={{ cursor: 'pointer', flex: 1 }}
+                            onClick={() => setSelectedTrialId(isSelected ? null : t.id)}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                              <span className="trial-card-code">
+                                TRIAL #{t.id} · {t.sponsor}
+                              </span>
+                              <span
+                                className={`status-pill ${
+                                  t.schemaVersion === 2 ? 'status-pill--lime' : 'status-pill--cyan'
+                                }`}
+                              >
+                                {t.schemaVersion === 2 ? `SCHEMA_V2 · REV #${t.latestRevision}` : 'LEGACY_V1'}
+                              </span>
+                            </div>
+                            <span className="trial-card-title">{t.title}</span>
+                            {t.schemaVersion === 1 ? (
+                              <span className="trial-card-meta tabular-nums">
+                                Age {t.minAge}–{t.maxAge} · Glucose {t.minBiomarker}–{t.maxBiomarker} mg/dL · Dx{' '}
+                                {t.requiredDiagnosis}
+                              </span>
+                            ) : (
+                              <span className="trial-card-meta">
+                                {t.activeRevision
+                                  ? `${t.activeRevision.zkRuleCount} ZK rules · Hash ${t.activeRevision.criteriaHash.slice(
+                                      0,
+                                      12
+                                    )}…`
+                                  : 'No published revision yet'}
+                              </span>
+                            )}
+                          </div>
+                          <span className="trial-match-count tabular-nums">
+                            {count} {count === 1 ? 'match' : 'matches'}
                           </span>
                         </div>
-                        <span className="trial-match-count tabular-nums">
-                          {count} {count === 1 ? 'match' : 'matches'}
-                        </span>
-                      </button>
+
+                        {/* Revision History for v2 trials */}
+                        {t.schemaVersion === 2 && revs.length > 0 && (
+                          <div className="revision-list">
+                            {revs.map((rev) => (
+                              <div className="revision-row" key={rev.id}>
+                                <div className="card-header" style={{ alignItems: 'center' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                    <strong className="mono-sm" style={{ color: 'var(--on-surface)' }}>
+                                      Revision #{rev.revision}
+                                    </strong>
+                                    <span
+                                      className={`status-pill ${
+                                        rev.status === 'PUBLISHED' ? 'status-pill--lime' : 'status-pill--warning'
+                                      }`}
+                                    >
+                                      {rev.status === 'PUBLISHED' ? 'PUBLISHED (IMMUTABLE)' : rev.status}
+                                    </span>
+                                    {rev.hasReviewRules && (
+                                      <span className="status-pill status-pill--warning">INCLUDES_REVIEW</span>
+                                    )}
+                                  </div>
+                                  <span className="mono-sm" style={{ color: 'var(--on-surface-variant)' }}>
+                                    SHA256: {rev.criteriaHash.slice(0, 12)}…
+                                  </span>
+                                </div>
+
+                                <div className="mono-sm" style={{ color: 'var(--on-surface-variant)' }}>
+                                  {(rev.criteria?.groups || [])
+                                    .map((g) => g.rules.map(formatRuleSummary).join(` ${g.operator} `))
+                                    .join(` ${rev.criteria?.rootOperator || 'AND'} `)}
+                                </div>
+
+                                {user.organizationId === t.organizationId && (
+                                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                                    {rev.status === 'DRAFT' ? (
+                                      <>
+                                        <button
+                                          type="button"
+                                          className="btn btn--sm"
+                                          onClick={() => startEditDraft(t, rev)}
+                                        >
+                                          Edit Draft
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="btn btn--sm btn--lime"
+                                          onClick={() => publishExistingDraft(t.id, rev.revision)}
+                                        >
+                                          Publish Revision
+                                        </button>
+                                      </>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        className="btn btn--sm"
+                                        onClick={() => startNewRevision(t, rev)}
+                                      >
+                                        Create New Revision from #{rev.revision}
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
@@ -477,18 +1262,40 @@ function App() {
             <div className="card-header" style={{ alignItems: 'center' }}>
               <div>
                 <span className="eyebrow-mono">ZERO_PII_VERIFICATION_STREAM</span>
-                <h2 className="headline-lg">Anonymous Verified Matches</h2>
+                <h2 className="headline-lg">Anonymous Matches</h2>
               </div>
               <span className="status-pill status-pill--lime tabular-nums">
                 {filteredMatches.length} {selectedTrialId != null ? `IN TRIAL #${selectedTrialId}` : 'TOTAL'}
               </span>
             </div>
 
+            <div className="match-summary-strip">
+              <div className="match-stat">
+                <span className="mono-sm" style={{ color: 'var(--accent-lime)' }}>
+                  VERIFIED ELIGIBLE
+                </span>
+                <strong className="headline-md tabular-nums">{verifiedEligibleCount}</strong>
+              </div>
+              <div className="match-stat">
+                <span className="mono-sm" style={{ color: 'var(--warning)' }}>
+                  REQUIRES REVIEW
+                </span>
+                <strong className="headline-md tabular-nums">{reviewRequiredCount}</strong>
+              </div>
+              <div className="match-stat">
+                <span className="mono-sm" style={{ color: 'var(--accent-cyan)' }}>
+                  LEGACY V1
+                </span>
+                <strong className="headline-md tabular-nums">{legacyCount}</strong>
+              </div>
+            </div>
+
             <div className="callout-banner callout-banner--lime">
               <IconVisibilityOff size={18} />
               <span>
-                Privacy enforced: only trial ID, shortened ephemeral wallet, credential commitment, and verification
-                status are visible. Patient names, MRNs, and clinical values never enter this portal.
+                Privacy enforced: only trial ID, revision hash, shortened ephemeral wallet, credential commitment, and
+                eligibility/verification status are visible. Patient names, MRNs, and clinical values never enter this
+                portal.
               </span>
             </div>
 
@@ -507,34 +1314,41 @@ function App() {
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th scope="col">Trial</th>
+                      <th scope="col">Trial / Rev</th>
                       <th scope="col">Ephemeral Wallet</th>
-                      <th scope="col">Credential Commitment</th>
-                      <th scope="col">Status</th>
-                      <th scope="col" className="text-right">
-                        Verified
-                      </th>
+                      <th scope="col">Commitment</th>
+                      <th scope="col">Eligibility</th>
+                      <th scope="col">Proof</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredMatches.map((m) => (
                       <tr key={m.matchId}>
-                        <td className="mono-sm" style={{ color: 'var(--on-surface)' }}>
-                          #{m.trialId}
+                        <td>
+                          <span className="mono-sm" style={{ color: 'var(--on-surface)', display: 'block' }}>
+                            #{m.trialId} · rev {m.trialRevision || 1}
+                          </span>
+                          {m.criteriaHash && (
+                            <span className="mono-sm" style={{ color: 'var(--on-surface-variant)' }}>
+                              {m.criteriaHash.slice(0, 8)}…
+                            </span>
+                          )}
                         </td>
                         <td className="mono-md tabular-nums" style={{ color: 'var(--primary)' }}>
                           {m.ephemeralPatient.slice(0, 8)}…{m.ephemeralPatient.slice(-6)}
                         </td>
                         <td className="mono-sm tabular-nums" style={{ color: 'var(--on-surface-variant)' }}>
-                          {String(m.credentialCommitment).slice(0, 14)}…
+                          {String(m.credentialCommitment).slice(0, 12)}…
+                        </td>
+                        <td>
+                          <span className={`status-pill ${eligibilityPillClass(m.eligibilityStatus)}`}>
+                            {m.eligibilityStatus || 'LEGACY_V1'}
+                          </span>
                         </td>
                         <td>
                           <span className={`status-pill ${verificationPillClass(m.verification)}`}>
                             {m.verification}
                           </span>
-                        </td>
-                        <td className="text-right mono-sm tabular-nums" style={{ color: 'var(--on-surface-variant)' }}>
-                          {m.verifiedAt ? new Date(m.verifiedAt).toLocaleTimeString() : '—'}
                         </td>
                       </tr>
                     ))}

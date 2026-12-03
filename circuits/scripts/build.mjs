@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, copyFileSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -9,7 +9,7 @@ const circuitsDir = path.resolve(__dirname, '..');
 const rootDir = path.resolve(circuitsDir, '..');
 const buildDir = path.join(circuitsDir, 'build');
 const patientZkDir = path.join(rootDir, 'apps', 'patient', 'public', 'zk');
-const verifierPath = path.join(rootDir, 'contracts', 'contracts', 'Groth16Verifier.sol');
+const contractsDir = path.join(rootDir, 'contracts', 'contracts');
 
 mkdirSync(buildDir, { recursive: true });
 mkdirSync(patientZkDir, { recursive: true });
@@ -21,22 +21,14 @@ function resolvePackageBin(packageName, binName = packageName) {
   ];
 
   const packageJsonPath = candidates.find(existsSync);
-
   if (!packageJsonPath) {
-    throw new Error(
-      `Cannot find ${packageName}. Run "npm install" from the AAROGYAN project root first.`
-    );
+    throw new Error(`Cannot find ${packageName}. Run "npm install" from the AAROGYAN project root first.`);
   }
 
   const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf8'));
   const bin = packageJson.bin;
-  let relativeBin;
-
-  if (typeof bin === 'string') {
-    relativeBin = bin;
-  } else if (bin && typeof bin === 'object') {
-    relativeBin = bin[binName] ?? Object.values(bin)[0];
-  }
+  const relativeBin =
+    typeof bin === 'string' ? bin : bin && typeof bin === 'object' ? bin[binName] ?? Object.values(bin)[0] : null;
 
   if (!relativeBin) {
     throw new Error(`Package ${packageName} does not expose a CLI binary.`);
@@ -50,36 +42,22 @@ const snarkjsCli = resolvePackageBin('snarkjs', 'snarkjs');
 
 function runNodeCli(cliPath, args, cwd) {
   console.log(`\n> node "${cliPath}" ${args.map((arg) => (arg.includes(' ') ? `"${arg}"` : arg)).join(' ')}`);
-
   const result = spawnSync(process.execPath, [cliPath, ...args], {
     cwd,
     stdio: 'inherit',
     shell: false,
     env: process.env,
   });
-
-  if (result.error) {
-    throw result.error;
-  }
-
-  if (result.status !== 0) {
-    process.exit(result.status ?? 1);
-  }
+  if (result.error) throw result.error;
+  if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
-console.log('AAROGYAN — Windows-safe ZK build');
+console.log('AAROGYAN — Windows-safe ZK build (v1 legacy + v2 flexible rules)');
 console.log(`Platform: ${process.platform}`);
 console.log(`Node: ${process.version}`);
 
-console.log('\n[1/8] Compiling Circom circuit...');
-runNodeCli(
-  circomCli,
-  ['eligibility.circom', '--r1cs', '--wasm', '--sym', '-l', path.join(rootDir, 'node_modules'), '-o', buildDir],
-  circuitsDir
-);
-
 if (!existsSync(path.join(buildDir, 'pot14_final.ptau'))) {
-  console.log('\n[2/8] Creating development Powers of Tau ceremony...');
+  console.log('\n[PTA] Creating development Powers of Tau (pot14)...');
   runNodeCli(snarkjsCli, ['powersoftau', 'new', 'bn128', '14', 'pot14_0000.ptau', '-v'], buildDir);
   runNodeCli(
     snarkjsCli,
@@ -99,60 +77,81 @@ if (!existsSync(path.join(buildDir, 'pot14_final.ptau'))) {
     buildDir
   );
 } else {
-  console.log('\n[2/8] Reusing existing pot14_final.ptau.');
+  console.log('\n[PTA] Reusing existing pot14_final.ptau.');
 }
 
-console.log('\n[3/8] Running Groth16 setup...');
-runNodeCli(
-  snarkjsCli,
-  ['groth16', 'setup', 'eligibility.r1cs', 'pot14_final.ptau', 'eligibility_0000.zkey'],
-  buildDir
-);
+function buildCircuit({ sourceFile, baseName, contractName, verifierFile, wasmDest, zkeyDest }) {
+  console.log(`\n=== Building ${sourceFile} (${baseName}) ===`);
+  for (const suffix of ['.r1cs', '.sym', '_0000.zkey', '_final.zkey', '_verification_key.json', '_js']) {
+    rmSync(path.join(buildDir, `${baseName}${suffix}`), { recursive: true, force: true });
+  }
+  runNodeCli(
+    circomCli,
+    [sourceFile, '--r1cs', '--wasm', '--sym', '-l', '../node_modules', '-o', 'build'],
+    circuitsDir
+  );
 
-console.log('\n[4/8] Contributing to the circuit-specific zkey...');
-runNodeCli(
-  snarkjsCli,
-  [
-    'zkey',
-    'contribute',
-    'eligibility_0000.zkey',
-    'eligibility_final.zkey',
-    '--name=Aarogyan academic prototype',
-    '-e=aarogyan-final-zkey-dev-entropy',
-  ],
-  buildDir
-);
+  const r1cs = `${baseName}.r1cs`;
+  const zkey0 = `${baseName}_0000.zkey`;
+  const zkeyFinal = `${baseName}_final.zkey`;
+  const vkey = `${baseName}_verification_key.json`;
+  const verifierPath = path.join(contractsDir, verifierFile);
 
-console.log('\n[5/8] Exporting verification key...');
-runNodeCli(
-  snarkjsCli,
-  ['zkey', 'export', 'verificationkey', 'eligibility_final.zkey', 'verification_key.json'],
-  buildDir
-);
+  runNodeCli(snarkjsCli, ['groth16', 'setup', r1cs, 'pot14_final.ptau', zkey0], buildDir);
+  if (!existsSync(path.join(buildDir, zkey0))) {
+    throw new Error(`Groth16 setup failed to produce ${zkey0}`);
+  }
+  runNodeCli(
+    snarkjsCli,
+    [
+      'zkey',
+      'contribute',
+      zkey0,
+      zkeyFinal,
+      `--name=Aarogyan ${baseName}`,
+      `-e=aarogyan-${baseName}-dev-entropy`,
+    ],
+    buildDir
+  );
+  runNodeCli(snarkjsCli, ['zkey', 'export', 'verificationkey', zkeyFinal, vkey], buildDir);
+  runNodeCli(snarkjsCli, ['zkey', 'export', 'solidityverifier', zkeyFinal, verifierPath], buildDir);
 
-console.log('\n[6/8] Exporting Solidity verifier...');
-runNodeCli(
-  snarkjsCli,
-  ['zkey', 'export', 'solidityverifier', 'eligibility_final.zkey', verifierPath],
-  buildDir
-);
+  if (contractName !== 'Groth16Verifier') {
+    const sol = readFileSync(verifierPath, 'utf8').replace(
+      'contract Groth16Verifier',
+      `contract ${contractName}`
+    );
+    writeFileSync(verifierPath, sol);
+  }
 
-console.log('\n[7/8] Copying browser proving artifacts...');
-const wasmSource = path.join(buildDir, 'eligibility_js', 'eligibility.wasm');
-const zkeySource = path.join(buildDir, 'eligibility_final.zkey');
+  const wasmSource = path.join(buildDir, `${baseName}_js`, `${baseName}.wasm`);
+  const zkeySource = path.join(buildDir, zkeyFinal);
+  if (!existsSync(wasmSource)) throw new Error(`Expected WASM missing: ${wasmSource}`);
+  if (!existsSync(zkeySource)) throw new Error(`Expected zkey missing: ${zkeySource}`);
 
-if (!existsSync(wasmSource)) {
-  throw new Error(`Expected WASM was not generated: ${wasmSource}`);
+  copyFileSync(wasmSource, path.join(patientZkDir, wasmDest));
+  copyFileSync(zkeySource, path.join(patientZkDir, zkeyDest));
 }
-if (!existsSync(zkeySource)) {
-  throw new Error(`Expected zkey was not generated: ${zkeySource}`);
-}
 
-copyFileSync(wasmSource, path.join(patientZkDir, 'eligibility.wasm'));
-copyFileSync(zkeySource, path.join(patientZkDir, 'eligibility_final.zkey'));
+buildCircuit({
+  sourceFile: 'eligibility.circom',
+  baseName: 'eligibility',
+  contractName: 'Groth16Verifier',
+  verifierFile: 'Groth16Verifier.sol',
+  wasmDest: 'eligibility.wasm',
+  zkeyDest: 'eligibility_final.zkey',
+});
 
-console.log('\n[8/8] ZK build complete.');
-console.log(`WASM: ${path.join(patientZkDir, 'eligibility.wasm')}`);
-console.log(`ZKEY: ${path.join(patientZkDir, 'eligibility_final.zkey')}`);
-console.log(`Verifier: ${verifierPath}`);
-console.log('\nNext: set VITE_ZK_ENABLED=true in apps/patient/.env and restart npm run dev.');
+buildCircuit({
+  sourceFile: 'eligibility_v2.circom',
+  baseName: 'eligibility_v2',
+  contractName: 'Groth16VerifierV2',
+  verifierFile: 'Groth16VerifierV2.sol',
+  wasmDest: 'eligibility_v2.wasm',
+  zkeyDest: 'eligibility_v2_final.zkey',
+});
+
+console.log('\n[8/8] ZK build complete (v1 + v2).');
+console.log(`V1 WASM/ZKEY: ${path.join(patientZkDir, 'eligibility.wasm')}`);
+console.log(`V2 WASM/ZKEY: ${path.join(patientZkDir, 'eligibility_v2.wasm')}`);
+console.log(`Verifiers: ${contractsDir}`);

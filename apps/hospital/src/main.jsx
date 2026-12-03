@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import QRCode from 'qrcode';
+import { DIAGNOSIS_OPTIONS, SEX_OPTIONS } from '../../shared/criteria.js';
 import {
   IconCopy,
   IconDownload,
@@ -31,7 +32,7 @@ const initial = {
   patientReference: '',
   patientName: '',
   age: 42,
-  biomarker: 110,
+  fastingGlucoseMgDl: 110,
   diagnosisCode: 101,
   validityDays: 365,
   sex: '',
@@ -39,8 +40,9 @@ const initial = {
   citizenship: '',
   hba1c: '',
   bmi: '',
-  pregnant: false,
-  cancer: false,
+  labDate: '',
+  pregnantStatus: 'unknown',
+  cancerStatus: 'unknown',
 };
 
 function App() {
@@ -153,16 +155,27 @@ function App() {
   async function issue(e) {
     e.preventDefault();
     setIssuing(true);
-    notify('Issuing and signing credential…', 'info');
+    notify('Issuing and signing Schema v2 credential…', 'info');
     try {
+      const glucose = Number(form.fastingGlucoseMgDl);
       const body = {
-        ...form,
+        patientReference: form.patientReference,
+        patientName: form.patientName,
         age: Number(form.age),
-        biomarker: Number(form.biomarker),
+        fastingGlucoseMgDl: glucose,
+        biomarker: glucose,
         diagnosisCode: Number(form.diagnosisCode),
         validityDays: Number(form.validityDays),
+        sex: form.sex,
+        region: form.region,
+        citizenship: form.citizenship,
         hba1c: form.hba1c === '' ? null : Number(form.hba1c),
         bmi: form.bmi === '' ? null : Number(form.bmi),
+        labDate: form.labDate || null,
+        pregnantStatus: form.pregnantStatus,
+        cancerStatus: form.cancerStatus,
+        pregnant: form.pregnantStatus === 'true',
+        cancer: form.cancerStatus === 'true',
       };
       const r = await fetchWithRetry(`${API}/api/hospital/credentials`, {
         method: 'POST',
@@ -177,7 +190,10 @@ function App() {
       const code = x.handoffCode;
       setIssued({ ...x, transferCode: code });
       setQr(await QRCode.toDataURL(code, { width: 420, margin: 4, errorCorrectionLevel: 'Q' }));
-      notify(`Credential ${x.credentialSubject.credentialId} signed successfully.`, 'success');
+      notify(
+        `Credential ${x.credentialSubject.credentialId} (Schema v2, mask ${x.credentialSubject.presentMask}) signed.`,
+        'success'
+      );
       refresh();
     } catch (err) {
       notify(err.message || 'Credential issuance failed.', 'error');
@@ -358,7 +374,7 @@ function App() {
           <div className="topbar-actions">
             <span className="status-pill status-pill--cyan" role="status">
               <span className="status-dot" />
-              SIGNING_KEY_ACTIVE
+              CREDENTIAL_SCHEMA_V2
             </span>
             <button type="button" className="btn btn--sm" onClick={logout}>
               <IconLogout size={15} />
@@ -400,11 +416,11 @@ function App() {
           {/* Left: Credential Issuance Form */}
           <section className="hospital-col-left">
             <div>
-              <span className="eyebrow-mono">ISSUANCE_WORKSPACE</span>
+              <span className="eyebrow-mono">ISSUANCE_WORKSPACE // POSEIDON_V2_BINDING</span>
               <h1 className="headline-lg">Issue Signed Patient Credential</h1>
               <p className="body-muted" style={{ marginTop: '6px' }}>
-                Signed clinical fields are packaged exclusively into the patient&apos;s one-time QR &amp; JSON handoff.
-                The central registry retains only status metadata.
+                Verified clinical fields are bound to a Schema v2 Poseidon(12) commitment and returned exclusively in
+                the patient&apos;s one-time QR &amp; JSON handoff.
               </p>
             </div>
 
@@ -433,9 +449,13 @@ function App() {
                 </label>
               </div>
 
+              <div className="optional-divider">
+                <span className="schema-tag">ZK_BOUND_REQUIRED_FIELDS</span>
+              </div>
+
               <div className="form-grid-2">
                 <label className="field-group">
-                  <span className="field-label">Patient Age</span>
+                  <span className="field-label">Patient Age (years)</span>
                   <input
                     className="input-control input-control--mono"
                     type="number"
@@ -448,28 +468,48 @@ function App() {
                 </label>
 
                 <label className="field-group">
-                  <span className="field-label">Biomarker Value</span>
+                  <span className="field-label">Fasting Blood Glucose (mg/dL)</span>
                   <input
                     className="input-control input-control--mono"
                     type="number"
                     required
                     min="0"
-                    max="65535"
-                    value={form.biomarker}
-                    onChange={(e) => setForm({ ...form, biomarker: e.target.value })}
+                    max="2000"
+                    value={form.fastingGlucoseMgDl}
+                    onChange={(e) => setForm({ ...form, fastingGlucoseMgDl: e.target.value })}
                   />
+                  <span className="field-hint">Explicit unit replaces legacy generic &ldquo;biomarker&rdquo;.</span>
                 </label>
               </div>
 
               <div className="form-grid-2">
                 <label className="field-group">
-                  <span className="field-label">Diagnosis Code</span>
+                  <span className="field-label">Primary Diagnosis Code</span>
+                  <select
+                    className="input-control input-control--mono"
+                    value={
+                      DIAGNOSIS_OPTIONS.some((d) => d.code === Number(form.diagnosisCode))
+                        ? String(form.diagnosisCode)
+                        : 'custom'
+                    }
+                    onChange={(e) => {
+                      if (e.target.value !== 'custom') setForm({ ...form, diagnosisCode: Number(e.target.value) });
+                    }}
+                  >
+                    {DIAGNOSIS_OPTIONS.map((d) => (
+                      <option key={d.code} value={d.code}>
+                        {d.label}
+                      </option>
+                    ))}
+                    <option value="custom">Custom numeric code…</option>
+                  </select>
                   <input
                     className="input-control input-control--mono"
                     type="number"
                     required
                     min="0"
                     max="65535"
+                    aria-label="Numeric diagnosis code"
                     value={form.diagnosisCode}
                     onChange={(e) => setForm({ ...form, diagnosisCode: e.target.value })}
                   />
@@ -490,38 +530,7 @@ function App() {
               </div>
 
               <div className="optional-divider">
-                <span className="mono-sm" style={{ color: 'var(--on-surface-variant)' }}>
-                  OPTIONAL_CLINICAL_ATTRIBUTES
-                </span>
-              </div>
-
-              <div className="form-grid-2">
-                <label className="field-group">
-                  <span className="field-label">Sex</span>
-                  <select
-                    className="input-control"
-                    value={form.sex}
-                    onChange={(e) => setForm({ ...form, sex: e.target.value })}
-                  >
-                    <option value="">Select (optional)</option>
-                    {['Female', 'Male', 'Intersex', 'Other', 'Prefer not to say'].map((x) => (
-                      <option key={x} value={x}>
-                        {x}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="field-group">
-                  <span className="field-label">Region / State</span>
-                  <input
-                    className="input-control"
-                    maxLength={120}
-                    placeholder="Region / state"
-                    value={form.region}
-                    onChange={(e) => setForm({ ...form, region: e.target.value })}
-                  />
-                </label>
+                <span className="schema-tag">ZK_BOUND_OPTIONAL_CLINICAL_ATTRIBUTES</span>
               </div>
 
               <div className="form-grid-2">
@@ -533,7 +542,7 @@ function App() {
                     min="0"
                     max="30"
                     step="0.1"
-                    placeholder="6.4"
+                    placeholder="Leave blank if unmeasured"
                     value={form.hba1c}
                     onChange={(e) => setForm({ ...form, hba1c: e.target.value })}
                   />
@@ -547,48 +556,102 @@ function App() {
                     min="0"
                     max="100"
                     step="0.1"
-                    placeholder="24.5"
+                    placeholder="Leave blank if unmeasured"
                     value={form.bmi}
                     onChange={(e) => setForm({ ...form, bmi: e.target.value })}
                   />
                 </label>
               </div>
 
-              <label className="field-group">
-                <span className="field-label">Citizenship</span>
-                <input
-                  className="input-control"
-                  maxLength={120}
-                  placeholder="Optional"
-                  value={form.citizenship}
-                  onChange={(e) => setForm({ ...form, citizenship: e.target.value })}
-                />
-              </label>
-
-              <div className="clinical-flags-row">
-                <label className="flag-toggle">
-                  <input
-                    type="checkbox"
-                    checked={form.pregnant}
-                    onChange={(e) => setForm({ ...form, pregnant: e.target.checked })}
-                  />
-                  <span>Pregnant</span>
+              <div className="form-grid-2">
+                <label className="field-group">
+                  <span className="field-label">Administrative Sex</span>
+                  <select
+                    className="input-control"
+                    value={form.sex}
+                    onChange={(e) => setForm({ ...form, sex: e.target.value })}
+                  >
+                    <option value="">Not provided (unverified)</option>
+                    {SEX_OPTIONS.map((x) => (
+                      <option key={x.code} value={x.label}>
+                        {x.label}
+                      </option>
+                    ))}
+                  </select>
                 </label>
 
-                <label className="flag-toggle">
+                <label className="field-group">
+                  <span className="field-label">Lab Assessment Date</span>
                   <input
-                    type="checkbox"
-                    checked={form.cancer}
-                    onChange={(e) => setForm({ ...form, cancer: e.target.checked })}
+                    className="input-control input-control--mono"
+                    type="date"
+                    value={form.labDate}
+                    onChange={(e) => setForm({ ...form, labDate: e.target.value })}
                   />
-                  <span>Cancer</span>
+                </label>
+              </div>
+
+              <div className="form-grid-2">
+                <label className="field-group">
+                  <span className="field-label">Pregnancy Status (Clinically Verified)</span>
+                  <select
+                    className="input-control"
+                    value={form.pregnantStatus}
+                    onChange={(e) => setForm({ ...form, pregnantStatus: e.target.value })}
+                  >
+                    <option value="unknown">Not Assessed / Unknown (excluded from ZK)</option>
+                    <option value="false">Verified Negative (No)</option>
+                    <option value="true">Verified Positive (Yes)</option>
+                  </select>
+                </label>
+
+                <label className="field-group">
+                  <span className="field-label">Active Malignancy / Cancer (Verified)</span>
+                  <select
+                    className="input-control"
+                    value={form.cancerStatus}
+                    onChange={(e) => setForm({ ...form, cancerStatus: e.target.value })}
+                  >
+                    <option value="unknown">Not Assessed / Unknown (excluded from ZK)</option>
+                    <option value="false">Verified Negative (No)</option>
+                    <option value="true">Verified Positive (Yes)</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="optional-divider">
+                <span className="schema-tag schema-tag--review">SIGNED_VC_ONLY // HUMAN_REVIEW_METADATA</span>
+              </div>
+
+              <div className="form-grid-2">
+                <label className="field-group">
+                  <span className="field-label">Region / State (Review-Only)</span>
+                  <input
+                    className="input-control"
+                    maxLength={120}
+                    placeholder="Optional — not ZK-bound"
+                    value={form.region}
+                    onChange={(e) => setForm({ ...form, region: e.target.value })}
+                  />
+                </label>
+
+                <label className="field-group">
+                  <span className="field-label">Citizenship (Review-Only)</span>
+                  <input
+                    className="input-control"
+                    maxLength={120}
+                    placeholder="Optional — not ZK-bound"
+                    value={form.citizenship}
+                    onChange={(e) => setForm({ ...form, citizenship: e.target.value })}
+                  />
                 </label>
               </div>
 
               <div className="callout-banner callout-banner--cyan">
                 <IconInfo size={17} />
                 <span>
-                  Central Trust Registry stores only credential ID, issuer hash, and Active/Revoked status.
+                  Central Trust Registry stores only credential ID, schema version, presence mask, Poseidon commitment,
+                  and Active/Revoked status. Blank/Unknown optional attributes cannot falsely pass ZK rules.
                 </span>
               </div>
 
@@ -617,7 +680,7 @@ function App() {
                 {issued && (
                   <span className="status-pill status-pill--success" role="status">
                     <span className="status-dot" />
-                    SIGNED
+                    SIGNED_V2
                   </span>
                 )}
               </div>
@@ -632,8 +695,10 @@ function App() {
               ) : (
                 <>
                   <p className="body-muted">
-                    Digitally signed by <strong style={{ color: 'var(--on-surface)' }}>{hospital?.name || issued.issuerName}</strong> ·
-                    Expires <span className="tabular-nums">{new Date(issued.validUntil).toLocaleDateString()}</span>
+                    Digitally signed by{' '}
+                    <strong style={{ color: 'var(--on-surface)' }}>{hospital?.name || issued.issuerName}</strong> ·
+                    Expires <span className="tabular-nums">{new Date(issued.validUntil).toLocaleDateString()}</span> ·
+                    Presence Mask <code className="mono-sm">0x{Number(issued.credentialSubject.presentMask).toString(16)}</code>
                   </p>
 
                   <div className="handoff-layout">
@@ -693,8 +758,8 @@ function App() {
                     <thead>
                       <tr>
                         <th scope="col">Credential ID</th>
+                        <th scope="col">Schema</th>
                         <th scope="col">Issued</th>
-                        <th scope="col">Expires</th>
                         <th scope="col">Status</th>
                         <th scope="col" className="text-right">
                           Action
@@ -707,11 +772,11 @@ function App() {
                           <td className="mono-md tabular-nums" style={{ color: 'var(--primary)' }}>
                             {x.credentialId}
                           </td>
-                          <td className="mono-sm tabular-nums" style={{ color: 'var(--on-surface-variant)' }}>
-                            {new Date(x.issuedAt).toLocaleDateString()}
+                          <td className="mono-sm" style={{ color: 'var(--accent-cyan)' }}>
+                            v{x.credentialSchemaVersion || 1}
                           </td>
                           <td className="mono-sm tabular-nums" style={{ color: 'var(--on-surface-variant)' }}>
-                            {new Date(x.expiresAt).toLocaleDateString()}
+                            {new Date(x.issuedAt).toLocaleDateString()}
                           </td>
                           <td>
                             <span

@@ -1,10 +1,522 @@
-import React,{useState,useRef} from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import { IconCheckCircle, IconInfo, IconKey, IconLock, IconRefresh, IconShieldLock } from '../../shared/Icons.jsx';
 import '../../shared/workflow.css';
-const API=import.meta.env.VITE_API_URL||'';
-const descriptions={PENDING:'Review and accept or decline this invitation.',ACCEPTED:'Waiting for hospital staff to issue your credential.',ISSUED:'Your credential is ready to claim into your encrypted wallet.',CLAIMED:'Credential claimed. Open your local wallet below.',DECLINED:'You declined this invitation.',FAILED:'Hospital issuance failed. Staff can retry.'};
-export default function Inbox({session,onSession,onClaim,pin,onPin}){const [account,A]=useState(''),[password,P]=useState(''),[activation,C]=useState(''),[rows,R]=useState([]),[error,E]=useState(''),[message,M]=useState(''),[mode,D]=useState('login'),[busy,B]=useState('');const lock=useRef(false);
-async function call(path,body,token=session?.token){const r=await fetch(API+'/api/patient/'+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});const x=await r.json();if(!r.ok)throw Error(x.error||'Request failed');return x;}
-async function act(name,fn){if(lock.current)return;lock.current=true;B(name);E('');M('');try{await fn()}catch(e){E(e.message)}finally{lock.current=false;B('')}}
-async function login(){const s=await call(mode,{account:account.trim(),password,activation:activation.trim()});onSession(s);P('');C('');R(await call('invitations',undefined,s.token));M(mode==='activate'?'Account activated. Review your invitations below.':'Signed in successfully.');}
-async function refresh(){R(await call('invitations'))}
-return <section className="surface-card workflow" aria-busy={!!busy}><header className="card-header card-header--divided"><div><span className="eyebrow-mono">PATIENT // PRIVATE ACCOUNT</span><h2 className="headline-lg">Patient account &amp; invitations</h2><p className="wf-muted">Your account manages invitations. Your device protects your clinical credential.</p></div><span className="wf-status" data-tone={session?'good':'warn'}>{session?'SIGNED IN':'INVITATION ONLY'}</span></header>{!session?<><div className="wf-actions"><button className={`btn ${mode==='login'?'btn--cyan':''}`} aria-pressed={mode==='login'} disabled={!!busy} onClick={()=>{D('login');E('');C('')}}>Sign in</button><button className={`btn ${mode==='activate'?'btn--cyan':''}`} aria-pressed={mode==='activate'} disabled={!!busy} onClick={()=>{D('activate');E('')}}>Activate account</button></div><p className="wf-muted">{mode==='activate'?'Obtain your individual account ID and development activation code privately from hospital staff. No SMS or email service is connected.':'Use your activated Aarogyan account. New patients must activate an invitation first.'}</p><form className="wf-stack" onSubmit={e=>{e.preventDefault();act(mode,login)}}><div className="wf-grid"><label className="field-group"><span className="field-label">Account ID</span><input className="input-control input-control--mono" required autoComplete="username" value={account} disabled={!!busy} onChange={e=>A(e.target.value)} placeholder="Hospital-provided account ID"/></label><label className="field-group"><span className="field-label">Account password</span><input className="input-control" type="password" required minLength={mode==='activate'?12:undefined} maxLength={72} autoComplete={mode==='activate'?'new-password':'current-password'} value={password} disabled={!!busy} onChange={e=>P(e.target.value)} placeholder={mode==='activate'?'12–72 characters':'Enter password'}/></label>{mode==='activate'&&<label className="field-group"><span className="field-label">Individual activation code</span><input className="input-control input-control--mono" type="password" required autoComplete="off" value={activation} disabled={!!busy} onChange={e=>C(e.target.value)} placeholder="Private activation code"/></label>}</div><div><button className="btn btn--cyan" disabled={!!busy}>{busy?'Please wait…':mode==='activate'?'Activate account':'Sign in'}</button></div></form></>:<><div className="wf-grid"><label className="field-group"><span className="field-label">Local wallet PIN</span><input className="input-control" type="password" autoComplete="off" value={pin==='1234'?'':pin} disabled={!!busy} onChange={e=>onPin(e.target.value)} placeholder="At least six characters"/><span className="field-hint">Required to encrypt or unlock your credential on this device. Not your account password.</span></label><div className="wf-actions"><button className="btn" disabled={!!busy} onClick={()=>act('refresh',refresh)}>{busy==='refresh'?'Refreshing…':'Refresh inbox'}</button><button className="btn btn--danger-soft" disabled={!!busy} onClick={()=>{onSession(null);R([]);onPin('');P('');C('');E('');M('')}}>Sign out</button></div></div><div className="card-header card-header--divided"><h3 className="headline-md">Invitation inbox</h3><span className="wf-status">{rows.length} INVITATIONS</span></div>{!rows.length&&<div className="wf-message wf-muted">No invitations yet. Refresh after your hospital prepares an invitation.</div>}{rows.map(r=>{const expired=Date.now()>=r.expires&&['PENDING','ISSUED'].includes(r.status);return <article className="wf-group" key={r.id}><div className="card-header"><strong>Credential invitation</strong><span className="wf-status" data-tone={expired||['FAILED','DECLINED'].includes(r.status)?'bad':['ISSUED','CLAIMED'].includes(r.status)?'good':'warn'}>{expired?'EXPIRED':r.status}</span></div><p className="wf-muted">{expired?'This invitation or delivery has expired. Contact hospital staff.':descriptions[r.status]||r.status}</p>{!expired&&r.status==='PENDING'&&<div className="wf-actions"><button className="btn btn--cyan" disabled={!!busy} onClick={()=>act('accept',async()=>{await call(`invitations/${r.id}/accept`,{});await refresh();M('Invitation accepted. Hospital staff can now issue your credential.')})}>Accept invitation</button><button className="btn btn--danger-soft" disabled={!!busy} onClick={()=>act('decline',async()=>{await call(`invitations/${r.id}/decline`,{});await refresh();M('Invitation declined.')})}>Decline</button></div>}{!expired&&r.status==='ISSUED'&&<div className="wf-actions"><button className="btn btn--cyan" disabled={!!busy||!pin||pin==='1234'||pin.length<6} onClick={()=>act('claim',async()=>{const {token}=await call(`invitations/${r.id}/token`,{});const vc=await call(`invitations/${r.id}/claim`,{token});await onClaim(vc);await call(`invitations/${r.id}/ack`,{credentialId:vc.credentialSubject.credentialId});await refresh();M('Credential verified and saved to your encrypted wallet.')})}>{busy==='claim'?'Claiming…':'Claim to Wallet'}</button>{(!pin||pin==='1234'||pin.length<6)&&<span className="wf-muted">Set your wallet PIN first.</span>}</div>}</article>})}</>}{error&&<div className="wf-message wf-error" role="alert">{error}</div>}{message&&<div className="wf-message wf-success" role="status">{message}</div>}</section>}
+
+const API = import.meta.env.VITE_API_URL || '';
+
+const STATUS_PRIORITY = {
+  ISSUED: 0,
+  PENDING: 1,
+  ACCEPTED: 2,
+  FAILED: 3,
+  CLAIMED: 4,
+  DECLINED: 5,
+};
+
+async function patientApi(path, body, token) {
+  const r = await fetch(`${API}/api/patient/${path}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const x = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(x.error || 'Request failed');
+  return x;
+}
+
+export function PatientAuth({ onAuthenticated }) {
+  const [mode, setMode] = useState('login');
+  const [account, setAccount] = useState('');
+  const [activation, setActivation] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState('');
+  const lock = useRef(false);
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(mode);
+    setError('');
+    try {
+      const payload =
+        mode === 'activate'
+          ? { account: account.trim(), activation: activation.trim(), password }
+          : { account: account.trim(), password };
+      const sessionData = await patientApi(mode, payload);
+      const list = await patientApi('invitations', undefined, sessionData.token);
+      setPassword('');
+      setActivation('');
+      onAuthenticated(
+        sessionData,
+        list,
+        mode === 'activate'
+          ? 'Account activated and signed in. Review your invitations below.'
+          : 'Signed in to your Patient Privacy Wallet.'
+      );
+    } catch (err) {
+      setError(err.message || 'Authentication failed');
+    } finally {
+      lock.current = false;
+      setBusy('');
+    }
+  }
+
+  return (
+    <main className="auth-stage">
+      <div className="auth-card auth-card--patient">
+        <div className="card-header card-header--divided">
+          <div>
+            <span className="eyebrow-mono">PORTAL_01 // PATIENT ACCESS</span>
+            <h1 className="headline-lg">Patient Privacy Wallet</h1>
+            <p className="body-muted" style={{ marginTop: '6px' }}>
+              Sign in with your account or activate a one-time hospital invitation.
+            </p>
+          </div>
+          <div className="brand-mark">
+            <IconShieldLock size={20} />
+          </div>
+        </div>
+
+        <div className="auth-mode-tabs" role="tablist" aria-label="Account access mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'login'}
+            className={`auth-mode-tab ${mode === 'login' ? 'auth-mode-tab--active' : ''}`}
+            disabled={!!busy}
+            onClick={() => {
+              setMode('login');
+              setError('');
+              setActivation('');
+            }}
+          >
+            Sign in
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'activate'}
+            className={`auth-mode-tab ${mode === 'activate' ? 'auth-mode-tab--active' : ''}`}
+            disabled={!!busy}
+            onClick={() => {
+              setMode('activate');
+              setError('');
+            }}
+          >
+            Activate invitation
+          </button>
+        </div>
+
+        <form className="form-stack" onSubmit={handleSubmit}>
+          <label className="field-group">
+            <span className="field-label">Account ID</span>
+            <input
+              className="input-control input-control--mono"
+              required
+              autoComplete="username"
+              value={account}
+              disabled={!!busy}
+              onChange={(e) => setAccount(e.target.value)}
+              placeholder="Hospital-provided account ID"
+            />
+          </label>
+
+          {mode === 'activate' && (
+            <label className="field-group">
+              <span className="field-label">One-time invitation / activation code</span>
+              <input
+                className="input-control input-control--mono"
+                type="password"
+                required
+                autoComplete="off"
+                value={activation}
+                disabled={!!busy}
+                onChange={(e) => setActivation(e.target.value)}
+                placeholder="Single-use activation code from hospital staff"
+              />
+              <span className="field-hint">
+                This code can only be used once to activate your account. Hospital staff do not send a reusable password.
+              </span>
+            </label>
+          )}
+
+          <label className="field-group">
+            <span className="field-label">
+              {mode === 'activate' ? 'Create account password' : 'Account password'}
+            </span>
+            <input
+              className="input-control"
+              type="password"
+              required
+              minLength={mode === 'activate' ? 12 : undefined}
+              maxLength={72}
+              autoComplete={mode === 'activate' ? 'new-password' : 'current-password'}
+              value={password}
+              disabled={!!busy}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={mode === 'activate' ? 'Choose your own password (12–72 characters)' : 'Enter your account password'}
+            />
+            {mode === 'activate' ? (
+              <span className="field-hint">
+                Create your own account password (12–72 characters). This is separate from the local device PIN you will set later to encrypt your wallet.
+              </span>
+            ) : (
+              <span className="field-hint">
+                Use the account password you created during activation (not your local wallet PIN).
+              </span>
+            )}
+          </label>
+
+          {error && (
+            <div className="callout-banner callout-banner--error" role="alert">
+              <IconInfo size={16} />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <button type="submit" className="btn btn--cyan btn--lg btn--full" disabled={!!busy}>
+            <IconKey size={17} />
+            {busy
+              ? mode === 'activate'
+                ? 'Activating account…'
+                : 'Signing in…'
+              : mode === 'activate'
+              ? 'Activate invitation & sign in'
+              : 'Sign in to Wallet'}
+          </button>
+        </form>
+
+        <div className="auth-workflow-footnote">
+          <span className="mono-sm" style={{ color: 'var(--primary)' }}>
+            PRIVATE WORKFLOW
+          </span>
+          <p className="field-hint" style={{ margin: 0 }}>
+            1. Activate &amp; accept hospital invitation · 2. Claim signed credential into device-encrypted storage · 3. Prove trial eligibility locally without exposing records.
+          </p>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+export default function Inbox({
+  session,
+  invitations,
+  onInvitationsChange,
+  onClaim,
+  pin,
+  onPin,
+  credential,
+  effectiveCredStatus,
+  hasSavedVault,
+  lastClaimedInfo,
+}) {
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState('');
+  const lock = useRef(false);
+
+  const pinValid = Boolean(pin && pin !== '1234' && pin.length >= 6);
+
+  async function refresh() {
+    const rows = await patientApi('invitations', undefined, session?.token);
+    onInvitationsChange(rows);
+  }
+
+  async function act(name, fn) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(name);
+    setError('');
+    setMessage('');
+    try {
+      await fn();
+    } catch (err) {
+      setError(err.message || 'Action failed');
+    } finally {
+      lock.current = false;
+      setBusy('');
+    }
+  }
+
+  const sortedInvitations = useMemo(() => {
+    const now = Date.now();
+    return [...(invitations || [])].sort((a, b) => {
+      const aExp = now >= a.expires && ['PENDING', 'ISSUED'].includes(a.status);
+      const bExp = now >= b.expires && ['PENDING', 'ISSUED'].includes(b.status);
+      const pa = aExp ? 6 : STATUS_PRIORITY[a.status] ?? 9;
+      const pb = bExp ? 6 : STATUS_PRIORITY[b.status] ?? 9;
+      return pa - pb;
+    });
+  }, [invitations]);
+
+  const actionableCount = useMemo(() => {
+    const now = Date.now();
+    return sortedInvitations.filter(
+      (r) => !(now >= r.expires && ['PENDING', 'ISSUED'].includes(r.status)) && ['PENDING', 'ISSUED'].includes(r.status)
+    ).length;
+  }, [sortedInvitations]);
+
+  const unlockedIssuer =
+    credential?.issuerName || credential?.issuer?.name || credential?.issuer || lastClaimedInfo?.issuerName || null;
+  const unlockedValidUntil = credential?.validUntil || lastClaimedInfo?.validUntil || null;
+
+  return (
+    <section
+      id="inbox-section"
+      className="surface-card surface-card--low inbox-panel"
+      aria-busy={!!busy}
+      aria-label="Hospital invitation inbox"
+    >
+      <div className="inbox-header">
+        <div className="inbox-header-meta">
+          <span className="eyebrow-mono" style={{ color: 'var(--on-surface-variant)' }}>
+            INVITATION INBOX
+          </span>
+          <span className={`status-pill ${actionableCount > 0 ? 'status-pill--cyan' : ''}`}>
+            {actionableCount > 0 ? `${actionableCount} ACTION NEEDED` : `${sortedInvitations.length} TOTAL`}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          className="btn btn--sm"
+          disabled={!!busy}
+          onClick={() => act('refresh', refresh)}
+        >
+          <IconRefresh size={14} />
+          {busy === 'refresh' ? 'Refreshing…' : 'Refresh inbox'}
+        </button>
+      </div>
+
+      {error && (
+        <div className="callout-banner callout-banner--error" role="alert">
+          <IconInfo size={16} />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {message && (
+        <div className="callout-banner callout-banner--success" role="status">
+          <IconCheckCircle size={16} />
+          <span>{message}</span>
+        </div>
+      )}
+
+      {sortedInvitations.length === 0 ? (
+        <div className="inbox-empty">
+          <span className="body-muted" style={{ fontSize: '13px' }}>
+            No hospital invitations yet. Refresh after hospital staff prepare an invitation for your account, or import a code manually in Patient Wallet below.
+          </span>
+        </div>
+      ) : (
+        <div className="inbox-list">
+          {sortedInvitations.map((r) => {
+            const expired = Date.now() >= r.expires && ['PENDING', 'ISSUED'].includes(r.status);
+            const statusTone =
+              expired || ['FAILED', 'DECLINED'].includes(r.status)
+                ? 'status-pill--error'
+                : ['ISSUED', 'CLAIMED'].includes(r.status)
+                ? 'status-pill--lime'
+                : 'status-pill--warning';
+
+            const statusLabel = expired
+              ? 'EXPIRED'
+              : r.status === 'PENDING'
+              ? 'PENDING REVIEW'
+              : r.status === 'ACCEPTED'
+              ? 'CREDENTIAL PENDING'
+              : r.status === 'ISSUED'
+              ? 'READY TO CLAIM'
+              : r.status;
+
+            return (
+              <article
+                className={`inbox-item ${!expired && r.status === 'ISSUED' ? 'inbox-item--ready' : ''}`}
+                key={r.id}
+              >
+                <div className="inbox-item-main">
+                  <div className="inbox-item-top">
+                    <span className={`status-pill ${statusTone}`}>{statusLabel}</span>
+                    <span className="mono-sm" style={{ color: 'var(--on-surface-variant)' }}>
+                      INV #{String(r.id).slice(0, 8)}
+                    </span>
+                  </div>
+
+                  {expired && (
+                    <p className="body-muted" style={{ fontSize: '13px' }}>
+                      This invitation or credential delivery window has expired. Contact hospital staff for a new invitation.
+                    </p>
+                  )}
+
+                  {!expired && r.status === 'PENDING' && (
+                    <p className="body-muted" style={{ fontSize: '13px' }}>
+                      Review this hospital invitation. Accepting lets hospital staff sign and issue your credential.
+                    </p>
+                  )}
+
+                  {!expired && r.status === 'ACCEPTED' && (
+                    <p className="body-muted" style={{ fontSize: '13px' }}>
+                      Invitation accepted. Hospital staff still need to issue your signed credential before it can be claimed.
+                    </p>
+                  )}
+
+                  {!expired && r.status === 'ISSUED' && (
+                    <p className="body-muted" style={{ fontSize: '13px' }}>
+                      Your signed hospital credential is ready. Claim it into your encrypted local wallet.
+                    </p>
+                  )}
+
+                  {!expired && r.status === 'CLAIMED' && (
+                    <div className="inbox-claimed-meta">
+                      <div className="inbox-claimed-datum">
+                        <span className="cred-attr-k">Issuer</span>
+                        <span className="mono-sm" style={{ color: 'var(--on-surface)' }}>
+                          {unlockedIssuer ||
+                            (hasSavedVault
+                              ? 'Unlock local wallet with PIN to view'
+                              : 'Stored on claiming device')}
+                        </span>
+                      </div>
+                      <div className="inbox-claimed-datum">
+                        <span className="cred-attr-k">Validity</span>
+                        <span className="mono-sm tabular-nums" style={{ color: 'var(--on-surface)' }}>
+                          {unlockedValidUntil
+                            ? `${new Date(unlockedValidUntil).toLocaleDateString()}${
+                                credential ? ` · ${effectiveCredStatus}` : ''
+                              }`
+                            : credential
+                            ? effectiveCredStatus
+                            : hasSavedVault
+                            ? 'Verified on wallet unlock'
+                            : 'Check claiming device'}
+                        </span>
+                      </div>
+                      <div className="inbox-claimed-datum">
+                        <span className="cred-attr-k">Local wallet</span>
+                        <span className="mono-sm" style={{ color: credential ? 'var(--accent-lime)' : 'var(--primary)' }}>
+                          {credential
+                            ? 'Unlocked in this browser'
+                            : hasSavedVault
+                            ? 'Encrypted in this browser'
+                            : 'Not stored in this browser'}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {!expired && r.status === 'DECLINED' && (
+                    <p className="body-muted" style={{ fontSize: '13px' }}>
+                      You declined this invitation.
+                    </p>
+                  )}
+
+                  {!expired && r.status === 'FAILED' && (
+                    <p className="body-muted" style={{ fontSize: '13px' }}>
+                      Hospital issuance failed. Hospital staff can retry issuing this credential from their portal.
+                    </p>
+                  )}
+                </div>
+
+                {!expired && r.status === 'PENDING' && (
+                  <div className="inbox-item-actions">
+                    <button
+                      type="button"
+                      className="btn btn--cyan btn--sm"
+                      disabled={!!busy}
+                      onClick={() =>
+                        act('accept', async () => {
+                          await patientApi(`invitations/${r.id}/accept`, {}, session?.token);
+                          await refresh();
+                          setMessage('Invitation accepted. Waiting for hospital staff to issue your credential.');
+                        })
+                      }
+                    >
+                      {busy === 'accept' ? 'Accepting…' : 'Accept invitation'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--danger-soft btn--sm"
+                      disabled={!!busy}
+                      onClick={() =>
+                        act('decline', async () => {
+                          await patientApi(`invitations/${r.id}/decline`, {}, session?.token);
+                          await refresh();
+                          setMessage('Invitation declined.');
+                        })
+                      }
+                    >
+                      Decline
+                    </button>
+                  </div>
+                )}
+
+                {!expired && r.status === 'ACCEPTED' && (
+                  <div className="inbox-item-actions">
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      disabled={!!busy}
+                      onClick={() => act('refresh', refresh)}
+                    >
+                      <IconRefresh size={14} />
+                      Check status
+                    </button>
+                  </div>
+                )}
+
+                {!expired && r.status === 'ISSUED' && (
+                  <div className="inbox-claim-box">
+                    {!pinValid && (
+                      <label className="inbox-pin-inline">
+                        <span className="field-hint" style={{ color: 'var(--on-surface)' }}>
+                          Local wallet PIN (6+ chars, separate from account password)
+                        </span>
+                        <input
+                          className="input-control input-control--mono"
+                          type="password"
+                          autoComplete="off"
+                          value={pin === '1234' ? '' : pin}
+                          disabled={!!busy}
+                          onChange={(e) => onPin(e.target.value)}
+                          placeholder="Set device PIN to encrypt"
+                        />
+                      </label>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn--cyan"
+                      disabled={!!busy || !pinValid}
+                      onClick={() =>
+                        act('claim', async () => {
+                          const { token } = await patientApi(`invitations/${r.id}/token`, {}, session?.token);
+                          const vc = await patientApi(`invitations/${r.id}/claim`, { token }, session?.token);
+                          await onClaim(vc);
+                          await patientApi(
+                            `invitations/${r.id}/ack`,
+                            { credentialId: vc.credentialSubject.credentialId },
+                            session?.token
+                          );
+                          await refresh();
+                          setMessage('Credential verified and saved to your encrypted local wallet.');
+                        })
+                      }
+                    >
+                      <IconLock size={15} />
+                      {busy === 'claim' ? 'Claiming…' : 'Claim to Wallet'}
+                    </button>
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}

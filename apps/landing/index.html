@@ -1,0 +1,874 @@
+<!DOCTYPE html><html lang="en" class="scroll-smooth"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AAROGYAN — Privacy-Preserving Clinical Research</title>
+  <script>
+    (function () {
+      try {
+        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          document.documentElement.classList.add('motion-ready');
+        }
+      } catch (_e) {}
+    })();
+  </script>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#C3F5FF',
+        'on-primary': '#00363D',
+        'primary-container': '#00E5FF',
+        'on-primary-container': '#00363D',
+        'secondary': '#9DDF2E',
+        'on-secondary': '#213600',
+        'secondary-container': '#213600',
+        'on-secondary-container': '#B2F746',
+        'tertiary': '#D0BCFF',
+        'on-tertiary': '#23005C',
+        'tertiary-container': '#3C0091',
+        'on-tertiary-container': '#E9DDFF',
+        'error': '#FFB4AB',
+        'on-error': '#690005',
+        'error-container': '#93000A',
+        'on-error-container': '#FFDAD6',
+        'background': '#080E1D',
+        'on-background': '#DDE2F8',
+        'surface': '#0D1322',
+        'surface-dim': '#080E1D',
+        'surface-bright': '#242A3A',
+        'surface-container-lowest': '#080E1D',
+        'surface-container-low': '#151B2B',
+        'surface-container': '#191F2F',
+        'surface-container-high': '#242A3A',
+        'surface-container-highest': '#2F3445',
+        'on-surface': '#DDE2F8',
+        'on-surface-variant': '#BAC9CC',
+        'outline': '#849396',
+        'outline-variant': '#3B494C',
+        'shadow': '#000000',
+        'scrim': '#000000',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '64px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Mona Sans"', 'sans-serif'],
+        'headline': ['"Mona Sans"', 'sans-serif'],
+        'title': ['"Commissioner"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Red Hat Mono"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '62px', letterSpacing: '-1.1px', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'title-lg': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['18px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['15px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.5px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;500;600&amp;family=Mona+Sans:wght@400;600;700&amp;family=Red+Hat+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    .cyber-grid-bg {
+      background-image:
+        linear-gradient(to right, rgba(59, 73, 76, 0.22) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(59, 73, 76, 0.22) 1px, transparent 1px);
+      background-size: 40px 40px;
+    }
+
+    /* "Sign in as" dropdown: 180ms ease-out slide-down + fade-in, reversed on close */
+    .signin-menu {
+      opacity: 0;
+      transform: translateY(-10px);
+      visibility: hidden;
+      pointer-events: none;
+      box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.72), 0 4px 14px rgba(0, 0, 0, 0.45);
+      transition:
+        opacity 180ms ease-out,
+        transform 180ms ease-out,
+        visibility 0s linear 180ms;
+    }
+    .signin-menu[data-open="true"] {
+      opacity: 1;
+      transform: translateY(0);
+      visibility: visible;
+      pointer-events: auto;
+      transition:
+        opacity 180ms ease-out,
+        transform 180ms ease-out,
+        visibility 0s linear 0s;
+    }
+    .signin-chevron {
+      transition: transform 180ms ease-out;
+    }
+    #signin-menu-button[aria-expanded="true"] .signin-chevron {
+      transform: rotate(180deg);
+    }
+
+    /* Initial hero staggered entrance */
+    @keyframes heroFadeSlideUp {
+      from {
+        opacity: 0;
+        transform: translateY(14px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    .motion-ready .hero-stagger {
+      opacity: 0;
+      animation: heroFadeSlideUp 440ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      animation-delay: var(--hero-delay, 0ms);
+    }
+
+    /* Scroll-triggered section and card reveal */
+    .motion-ready [data-reveal] {
+      opacity: 0;
+      transform: translateY(16px);
+      transition:
+        opacity 420ms cubic-bezier(0.22, 1, 0.36, 1),
+        transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+      transition-delay: var(--reveal-delay, 0ms);
+    }
+    .motion-ready [data-reveal].is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Subtle hover polish on workflow & privacy cards */
+    .surface-card {
+      transition:
+        transform 180ms ease-out,
+        border-color 180ms ease-out,
+        background-color 180ms ease-out;
+    }
+    .surface-card:hover {
+      transform: translateY(-2px);
+      border-color: #849396;
+    }
+
+    /* Glowing workflow path draw animation */
+    @keyframes drawWorkflowPath {
+      from {
+        stroke-dashoffset: 1000;
+      }
+      to {
+        stroke-dashoffset: 0;
+      }
+    }
+    @keyframes workflowNodeAppear {
+      from {
+        opacity: 0;
+        transform: scale(0.5);
+      }
+      to {
+        opacity: 1;
+        transform: scale(1);
+      }
+    }
+    @keyframes workflowPulseRing {
+      0%, 100% {
+        opacity: 0.55;
+        transform: scale(1);
+      }
+      50% {
+        opacity: 0.15;
+        transform: scale(1.75);
+      }
+    }
+
+    .motion-ready .workflow-draw-path {
+      stroke-dasharray: 1000;
+      stroke-dashoffset: 1000;
+      animation: drawWorkflowPath 1300ms cubic-bezier(0.22, 1, 0.36, 1) 240ms forwards;
+    }
+    .motion-ready .workflow-node {
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: workflowNodeAppear 260ms ease-out forwards;
+      animation-delay: var(--node-delay, 240ms);
+    }
+    .motion-ready .workflow-node-pulse {
+      opacity: 0;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation:
+        workflowNodeAppear 260ms ease-out 1380ms forwards,
+        workflowPulseRing 2600ms ease-in-out 1650ms infinite;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+      .signin-menu,
+      .signin-menu[data-open="true"] {
+        transform: none !important;
+      }
+      #signin-menu-button[aria-expanded="true"] .signin-chevron {
+        transform: none !important;
+      }
+      .hero-stagger,
+      [data-reveal] {
+        opacity: 1 !important;
+        transform: none !important;
+      }
+      .surface-card:hover {
+        transform: none !important;
+      }
+      .workflow-draw-path {
+        stroke-dasharray: none !important;
+        stroke-dashoffset: 0 !important;
+      }
+      .workflow-node {
+        opacity: 1 !important;
+        transform: none !important;
+      }
+      .workflow-node-pulse {
+        display: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-background text-on-background font-body antialiased selection:bg-primary-container selection:text-on-primary-container">
+  <div class="min-h-screen flex flex-col relative overflow-x-clip cyber-grid-bg" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Top Navigation -->
+    <header class="sticky top-0 z-40 border-b border-outline-variant bg-background/90 backdrop-blur-md">
+      <div class="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-20 flex items-center justify-between gap-gutter-md">
+        <a href="#" class="inline-flex items-center gap-gutter-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-container rounded-sm">
+          <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true" class="shrink-0">
+            <rect x="2" y="2" width="28" height="28" rx="8" fill="#151B2B" stroke="#00E5FF" stroke-width="1.5"></rect>
+            <path d="M16 7L23 11V17C23 21.2 19.9 24.8 16 26C12.1 24.8 9 21.2 9 17V11L16 7Z" stroke="#9DDF2E" stroke-width="1.5" stroke-linejoin="round"></path>
+            <circle cx="16" cy="16" r="2.5" fill="#00E5FF"></circle>
+          </svg>
+          <div class="flex flex-col">
+            <span class="font-headline text-title-lg text-on-surface tracking-tight" data-design-text-token="title-lg">AAROGYAN</span>
+            <span class="hidden sm:block font-label text-label-sm text-primary" data-design-text-token="label-sm">ZK CLINICAL TRUST</span>
+          </div>
+        </a>
+
+        <nav aria-label="Primary navigation" class="hidden md:flex items-center gap-gutter-xl">
+          <a href="#how-it-works" class="font-body text-label-lg text-on-surface-variant hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm transition-colors duration-state-change ease-state-change" data-design-text-token="label-lg">How it works</a>
+          <a href="#privacy" class="font-body text-label-lg text-on-surface-variant hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm transition-colors duration-state-change ease-state-change" data-design-text-token="label-lg">Privacy</a>
+        </nav>
+
+        <!-- Portal Selection Dropdown -->
+        <div id="signin-dropdown" class="relative shrink-0">
+          <button
+            id="signin-menu-button"
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            aria-controls="signin-menu"
+            data-component-id="button-primary"
+            data-component-type="button"
+            data-component-variant="primary"
+            class="inline-flex items-center justify-center gap-gutter-xs sm:gap-gutter-sm px-3.5 sm:px-gutter-lg py-2.5 rounded-md bg-primary-container text-on-primary-container font-body text-label-lg hover:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-container focus-visible:ring-offset-2 focus-visible:ring-offset-background transition-colors duration-state-change ease-state-change"
+          >
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">login</span>
+            <span data-design-text-token="label-lg">Sign in as</span>
+            <span class="material-symbols-outlined text-title-md signin-chevron" aria-hidden="true">expand_more</span>
+          </button>
+
+          <div
+            id="signin-menu"
+            role="menu"
+            aria-labelledby="signin-menu-button"
+            data-open="false"
+            class="signin-menu absolute right-0 top-full mt-2.5 w-[min(340px,calc(100vw-24px))] rounded-lg bg-surface-container-low/95 backdrop-blur-md border border-outline-variant p-1.5 z-50"
+          >
+            <div class="px-3 pt-2 pb-1.5 flex items-center justify-between border-b border-outline-variant/60 mb-1" aria-hidden="true">
+              <span class="font-label text-label-sm text-outline tracking-wider">CHOOSE PORTAL</span>
+              <span class="font-label text-label-sm text-primary">DIRECT LOGIN</span>
+            </div>
+
+            <a
+              role="menuitem"
+              tabindex="-1"
+              data-portal-link="wallet"
+              href="http://localhost:5174"
+              class="group flex items-center justify-between gap-gutter-sm px-3 py-2.5 rounded-md text-on-surface hover:bg-surface-container-high focus-visible:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-container transition-colors duration-state-change ease-state-change"
+            >
+              <div class="flex items-center gap-gutter-sm min-w-0">
+                <span class="w-9 h-9 rounded-md bg-surface-container-highest text-primary border border-outline-variant flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-title-md" aria-hidden="true">account_balance_wallet</span>
+                </span>
+                <div class="flex flex-col min-w-0">
+                  <span class="font-headline text-label-lg text-on-surface truncate">Patient</span>
+                  <span class="font-body text-body-sm text-on-surface-variant truncate">Patient Wallet</span>
+                </div>
+              </div>
+              <span class="material-symbols-outlined text-title-md text-outline group-hover:text-primary group-focus-visible:text-primary shrink-0 transition-colors duration-state-change" aria-hidden="true">arrow_forward</span>
+            </a>
+
+            <a
+              role="menuitem"
+              tabindex="-1"
+              data-portal-link="hospital"
+              href="http://localhost:5175"
+              class="group flex items-center justify-between gap-gutter-sm px-3 py-2.5 rounded-md text-on-surface hover:bg-surface-container-high focus-visible:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-container transition-colors duration-state-change ease-state-change"
+            >
+              <div class="flex items-center gap-gutter-sm min-w-0">
+                <span class="w-9 h-9 rounded-md bg-tertiary-container text-on-tertiary-container flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-title-md" aria-hidden="true">local_hospital</span>
+                </span>
+                <div class="flex flex-col min-w-0">
+                  <span class="font-headline text-label-lg text-on-surface truncate">Hospital Staff</span>
+                  <span class="font-body text-body-sm text-on-surface-variant truncate">Hospital Issuer</span>
+                </div>
+              </div>
+              <span class="material-symbols-outlined text-title-md text-outline group-hover:text-tertiary group-focus-visible:text-tertiary shrink-0 transition-colors duration-state-change" aria-hidden="true">arrow_forward</span>
+            </a>
+
+            <a
+              role="menuitem"
+              tabindex="-1"
+              data-portal-link="researcher"
+              href="http://localhost:5173"
+              class="group flex items-center justify-between gap-gutter-sm px-3 py-2.5 rounded-md text-on-surface hover:bg-surface-container-high focus-visible:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-container transition-colors duration-state-change ease-state-change"
+            >
+              <div class="flex items-center gap-gutter-sm min-w-0">
+                <span class="w-9 h-9 rounded-md bg-secondary-container text-on-secondary-container flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-title-md" aria-hidden="true">biotech</span>
+                </span>
+                <div class="flex flex-col min-w-0">
+                  <span class="font-headline text-label-lg text-on-surface truncate">Researcher</span>
+                  <span class="font-body text-body-sm text-on-surface-variant truncate">Researcher Portal</span>
+                </div>
+              </div>
+              <span class="material-symbols-outlined text-title-md text-outline group-hover:text-secondary group-focus-visible:text-secondary shrink-0 transition-colors duration-state-change" aria-hidden="true">arrow_forward</span>
+            </a>
+
+            <div role="separator" class="my-1.5 border-t border-outline-variant/70"></div>
+
+            <a
+              role="menuitem"
+              tabindex="-1"
+              data-portal-link="admin"
+              href="http://localhost:5176"
+              class="group flex items-center justify-between gap-gutter-sm px-3 py-2.5 rounded-md text-on-surface hover:bg-surface-container-high focus-visible:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-container transition-colors duration-state-change ease-state-change"
+            >
+              <div class="flex items-center gap-gutter-sm min-w-0">
+                <span class="w-9 h-9 rounded-md bg-surface-container-highest text-on-surface-variant border border-outline-variant flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-title-md" aria-hidden="true">admin_panel_settings</span>
+                </span>
+                <div class="flex flex-col min-w-0">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="font-headline text-label-lg text-on-surface">Admin</span>
+                    <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-container-highest border border-outline-variant font-label text-label-sm text-primary">Staff Access</span>
+                  </div>
+                  <span class="font-body text-body-sm text-on-surface-variant truncate">Trust Registry</span>
+                </div>
+              </div>
+              <span class="material-symbols-outlined text-title-md text-outline group-hover:text-primary group-focus-visible:text-primary shrink-0 transition-colors duration-state-change" aria-hidden="true">arrow_forward</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1">
+
+      <!-- Hero Section: Editorial Split Layout -->
+      <section class="max-w-7xl mx-auto px-gutter-md md:px-page-margin pt-12 pb-16 md:pt-20 md:pb-24">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-center">
+
+          <!-- Left Editorial Column -->
+          <div class="lg:col-span-6 flex flex-col gap-gutter-lg">
+            <div class="hero-stagger flex flex-wrap items-center gap-gutter-sm" style="--hero-delay: 0ms;">
+              <!-- COMPONENT: badge-status -->
+              <span data-component-id="badge-status" data-component-type="badge" data-component-variant="status" role="status" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label text-label-sm">
+                <span class="inline-block w-2 h-2 rounded-full bg-secondary" aria-hidden="true"></span>
+                <span data-design-text-token="label-sm">LOCAL ZK PROOF READY</span>
+              </span>
+              <span class="inline-flex items-center px-3 py-1 rounded-full bg-surface-container-low border border-outline-variant font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">
+                DEMO MODE LABELED
+              </span>
+            </div>
+
+            <!-- COMPONENT: typography-display -->
+            <h1 data-component-id="typography-display" data-component-type="typography" data-component-variant="display" data-design-text-token="display-lg" class="hero-stagger font-display text-display-lg-mobile md:text-display-lg text-on-surface text-balance" style="--hero-delay: 75ms;">
+              Prove trial eligibility. Keep your health data private.
+            </h1>
+
+            <!-- COMPONENT: typography-body -->
+            <p data-component-id="typography-body" data-component-type="typography" data-component-variant="body" data-design-text-token="body-lg" class="hero-stagger font-body text-body-lg text-on-surface-variant max-w-prose text-pretty" style="--hero-delay: 150ms;">
+              Aarogyan separates clinical verification from patient identity. Accredited hospitals issue signed credentials to your encrypted local wallet, so you can prove eligibility to researchers without exposing underlying medical records.
+            </p>
+
+            <div class="hero-stagger flex flex-wrap items-center gap-gutter-md pt-gutter-xs" style="--hero-delay: 225ms;">
+              <a data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" data-portal-link="wallet" href="http://localhost:5174" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded-md bg-primary-container text-on-primary-container font-body text-label-lg hover:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-container focus-visible:ring-offset-2 focus-visible:ring-offset-background transition-colors duration-state-change ease-state-change">
+                <span class="material-symbols-outlined text-title-lg" aria-hidden="true">shield_lock</span>
+                <span data-design-text-token="label-lg">Open Patient Wallet</span>
+              </a>
+
+              <a data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" href="#how-it-works" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded-md bg-surface-container-high text-on-surface border border-outline-variant font-body text-label-lg hover:bg-surface-container-highest hover:border-outline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background transition-colors duration-state-change ease-state-change">
+                <span data-design-text-token="label-lg">See how it works</span>
+              </a>
+            </div>
+
+            <div class="hero-stagger pt-gutter-sm border-t border-outline-variant flex flex-col sm:flex-row sm:items-center gap-gutter-md" style="--hero-delay: 290ms;">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="material-symbols-outlined text-title-md text-secondary" aria-hidden="true">verified_user</span>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">No logins or health data collected on this page</span>
+              </div>
+              <div class="flex items-center gap-gutter-sm">
+                <span class="material-symbols-outlined text-title-md text-primary" aria-hidden="true">memory</span>
+                <span class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Local proof runs on-device in Real ZK mode</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Visual Story: Floating Panels Connected by Animated Luminous Curved Path -->
+          <div class="hero-stagger lg:col-span-6 relative" style="--hero-delay: 140ms;">
+            <div class="rounded-xl bg-surface-container-lowest/90 border border-outline-variant p-gutter-lg md:p-gutter-xl relative overflow-hidden">
+              <!-- Animated Luminous Curved Path SVG -->
+              <svg class="hidden md:block absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 560 520" fill="none" aria-hidden="true">
+                <defs>
+                  <filter id="workflow-glow" x="-15%" y="-15%" width="130%" height="130%">
+                    <feGaussianBlur stdDeviation="3.5" result="blur"></feGaussianBlur>
+                    <feMerge>
+                      <feMergeNode in="blur"></feMergeNode>
+                      <feMergeNode in="SourceGraphic"></feMergeNode>
+                    </feMerge>
+                  </filter>
+                </defs>
+                <!-- Dashed guide track -->
+                <path d="M 130 95 C 280 95, 280 185, 410 185 C 500 185, 220 315, 140 315 C 70 315, 280 425, 415 425" stroke="#3B494C" stroke-width="2" stroke-dasharray="6 6"></path>
+                <!-- Soft outer glow path -->
+                <path class="workflow-draw-path" pathLength="1000" d="M 130 95 C 280 95, 280 185, 410 185 C 500 185, 220 315, 140 315 C 70 315, 280 425, 415 425" stroke="#00E5FF" stroke-width="6" stroke-opacity="0.18" stroke-linecap="round"></path>
+                <!-- Primary crisp glowing path -->
+                <path class="workflow-draw-path" pathLength="1000" filter="url(#workflow-glow)" d="M 130 95 C 280 95, 280 185, 410 185 C 500 185, 220 315, 140 315 C 70 315, 280 425, 415 425" stroke="#00E5FF" stroke-width="2.25" stroke-opacity="0.88" stroke-linecap="round"></path>
+                <!-- Sequential nodes along path -->
+                <circle class="workflow-node" style="--node-delay: 240ms;" cx="130" cy="95" r="5" fill="#D0BCFF"></circle>
+                <circle class="workflow-node" style="--node-delay: 560ms;" cx="410" cy="185" r="5" fill="#00E5FF"></circle>
+                <circle class="workflow-node" style="--node-delay: 920ms;" cx="140" cy="315" r="5" fill="#9DDF2E"></circle>
+                <circle class="workflow-node-pulse" cx="415" cy="425" r="8" stroke="#00E5FF" stroke-width="1.5" fill="none"></circle>
+                <circle class="workflow-node" style="--node-delay: 1300ms;" cx="415" cy="425" r="5" fill="#00E5FF"></circle>
+              </svg>
+
+              <div class="relative z-10 flex flex-col gap-gutter-md">
+                <!-- Panel 1: Hospital-Issued Credential -->
+                <div class="hero-stagger md:w-4/5 rounded-lg bg-surface-container-low/95 backdrop-blur-md border border-outline-variant p-gutter-md flex items-start justify-between gap-gutter-md" style="--hero-delay: 180ms;">
+                  <div class="flex items-start gap-gutter-md">
+                    <div class="w-10 h-10 rounded-md bg-tertiary-container text-on-tertiary-container flex items-center justify-center shrink-0">
+                      <span class="material-symbols-outlined text-title-lg" aria-hidden="true">local_hospital</span>
+                    </div>
+                    <div class="flex flex-col gap-gutter-xs">
+                      <span class="font-label text-label-sm text-tertiary" data-design-text-token="label-sm">01 // HOSPITAL ISSUER</span>
+                      <h2 class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">Hospital-issued credential</h2>
+                      <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Signed clinical attributes attested by an accredited issuer.</p>
+                    </div>
+                  </div>
+                  <span class="font-label text-label-sm text-tertiary shrink-0" data-design-text-token="label-sm">:5175</span>
+                </div>
+
+                <!-- Panel 2: Patient's Encrypted Local Wallet -->
+                <div class="hero-stagger md:w-4/5 md:ml-auto rounded-lg bg-surface-container/95 backdrop-blur-md border border-outline-variant p-gutter-md flex items-start justify-between gap-gutter-md" style="--hero-delay: 260ms;">
+                  <div class="flex items-start gap-gutter-md">
+                    <div class="w-10 h-10 rounded-md bg-surface-container-highest text-primary flex items-center justify-center shrink-0 border border-outline-variant">
+                      <span class="material-symbols-outlined text-title-lg" aria-hidden="true">lock</span>
+                    </div>
+                    <div class="flex flex-col gap-gutter-xs">
+                      <span class="font-label text-label-sm text-primary" data-design-text-token="label-sm">02 // PATIENT WALLET</span>
+                      <h2 class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">Encrypted local wallet</h2>
+                      <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Credentials stay on-device; raw medical records are never shared.</p>
+                    </div>
+                  </div>
+                  <span class="font-label text-label-sm text-primary shrink-0" data-design-text-token="label-sm">:5174</span>
+                </div>
+
+                <!-- Panel 3: Local Eligibility Proof -->
+                <div class="hero-stagger md:w-4/5 rounded-lg bg-surface-container-low/95 backdrop-blur-md border border-outline-variant p-gutter-md flex items-start justify-between gap-gutter-md" style="--hero-delay: 340ms;">
+                  <div class="flex items-start gap-gutter-md">
+                    <div class="w-10 h-10 rounded-md bg-secondary-container text-on-secondary-container flex items-center justify-center shrink-0">
+                      <span class="material-symbols-outlined text-title-lg" aria-hidden="true">verified</span>
+                    </div>
+                    <div class="flex flex-col gap-gutter-xs">
+                      <span class="font-label text-label-sm text-secondary" data-design-text-token="label-sm">03 // LOCAL PROOF</span>
+                      <h2 class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">Local eligibility proof</h2>
+                      <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Boolean criteria check computed locally when Real ZK mode is enabled.</p>
+                    </div>
+                  </div>
+                  <span class="font-label text-label-sm text-secondary shrink-0" data-design-text-token="label-sm">ZK-PROOF</span>
+                </div>
+
+                <!-- Panel 4: Anonymous Researcher Match -->
+                <div class="hero-stagger md:w-4/5 md:ml-auto rounded-lg bg-surface-container/95 backdrop-blur-md border border-primary/50 p-gutter-md flex items-start justify-between gap-gutter-md" style="--hero-delay: 420ms;">
+                  <div class="flex items-start gap-gutter-md">
+                    <div class="w-10 h-10 rounded-md bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
+                      <span class="material-symbols-outlined text-title-lg" aria-hidden="true">biotech</span>
+                    </div>
+                    <div class="flex flex-col gap-gutter-xs">
+                      <span class="font-label text-label-sm text-primary" data-design-text-token="label-sm">04 // RESEARCHER MATCH</span>
+                      <h2 class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">Anonymous researcher match</h2>
+                      <p class="font-body text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Study teams receive verified match status without patient identity.</p>
+                    </div>
+                  </div>
+                  <span class="font-label text-label-sm text-primary shrink-0" data-design-text-token="label-sm">:5173</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- Visual Workflow Section -->
+      <section id="how-it-works" class="scroll-mt-20 border-t border-outline-variant bg-surface/80 py-16 md:py-24">
+        <div class="max-w-7xl mx-auto px-gutter-md md:px-page-margin flex flex-col gap-gutter-xl">
+          <div data-reveal class="max-w-2xl flex flex-col gap-gutter-sm">
+            <span class="font-label text-label-md text-primary" data-design-text-token="label-md">CRYPTOGRAPHIC WORKFLOW</span>
+            <h2 class="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface text-balance" data-design-text-token="headline-lg">
+              How eligibility travels without exposing your records
+            </h2>
+            <p class="font-body text-body-md text-on-surface-variant text-pretty" data-design-text-token="body-md">
+              Each portal handles one boundary of the protocol. Proof generation runs locally inside the wallet when Real ZK mode is enabled; demo mode is clearly labeled when active.
+            </p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-gutter-lg items-stretch">
+            <!-- Step 1 -->
+            <article data-reveal style="--reveal-delay: 0ms;" data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="surface-card h-full rounded-lg bg-surface-container-low border border-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
+              <div class="flex items-center justify-between">
+                <span class="font-label text-label-md text-tertiary" data-design-text-token="label-md">STEP 01</span>
+                <span class="material-symbols-outlined text-title-lg text-tertiary" aria-hidden="true">clinical_notes</span>
+              </div>
+              <h3 class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">Credential issuance</h3>
+              <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+                Authorized hospitals issue signed clinical credentials directly for the patient’s wallet through the Hospital Issuer portal.
+              </p>
+            </article>
+
+            <!-- Step 2 -->
+            <article data-reveal style="--reveal-delay: 70ms;" data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="surface-card h-full rounded-lg bg-surface-container-low border border-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
+              <div class="flex items-center justify-between">
+                <span class="font-label text-label-md text-primary" data-design-text-token="label-md">STEP 02</span>
+                <span class="material-symbols-outlined text-title-lg text-primary" aria-hidden="true">wallet</span>
+              </div>
+              <h3 class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">Encrypted wallet</h3>
+              <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+                Credentials reside in the Patient Wallet. There is no centralized health database or hospital patient portal inside Aarogyan.
+              </p>
+            </article>
+
+            <!-- Step 3 -->
+            <article data-reveal style="--reveal-delay: 140ms;" data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="surface-card h-full rounded-lg bg-surface-container-low border border-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
+              <div class="flex items-center justify-between">
+                <span class="font-label text-label-md text-secondary" data-design-text-token="label-md">STEP 03</span>
+                <span class="material-symbols-outlined text-title-lg text-secondary" aria-hidden="true">key</span>
+              </div>
+              <h3 class="font-headline text-title-lg text-on-surface" data-design-text-token="title-lg">Local eligibility proof</h3>
+              <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+                Criteria matching runs locally when Real ZK mode is enabled, producing a verifiable proof without transmitting raw lab values.
+              </p>
+            </article>
+
+            <!-- Step 4 -->
+            <article data-reveal style="--reveal-delay: 210ms;" data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="surface-card h-full rounded-lg bg-surface-container-low border border-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
+              <div class="flex items-center justify-between">
+                <span class="font-label text-label-md text-primary" data-design-text-token="label-md">STEP 04</span>
+                <span class="material-symbols-outlined text-title-lg text-primary" aria-hidden="true">hub</span>
+              </div>
+              <h3 class="font-headline text-title-lg text-on-surface" data-design-text-token="title-lg">Anonymous match</h3>
+              <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+                Researchers receive anonymous match confirmations tied to study criteria rather than names, addresses, or raw charts.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Benefits Section -->
+      <section id="privacy" class="scroll-mt-20 border-t border-outline-variant py-16 md:py-24">
+        <div class="max-w-7xl mx-auto px-gutter-md md:px-page-margin flex flex-col gap-gutter-xl">
+          <div data-reveal class="max-w-2xl flex flex-col gap-gutter-sm">
+            <span class="font-label text-label-md text-secondary" data-design-text-token="label-md">PRIVACY ARCHITECTURE</span>
+            <h2 class="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface text-balance" data-design-text-token="headline-lg">
+              Built for verifiable trust across every role
+            </h2>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg items-stretch">
+            <!-- Benefit 1: Patient Privacy -->
+            <article data-reveal style="--reveal-delay: 0ms;" class="surface-card h-full rounded-lg bg-surface-container-low border border-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
+              <div class="w-11 h-11 rounded-md bg-secondary-container text-on-secondary-container flex items-center justify-center">
+                <span class="material-symbols-outlined text-title-lg" aria-hidden="true">privacy_tip</span>
+              </div>
+              <h3 class="font-headline text-title-lg text-on-surface" data-design-text-token="title-lg">Patient privacy by default</h3>
+              <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+                Your wallet holds your clinical credentials locally. Only eligibility proofs leave the device when Real ZK mode is enabled, keeping sensitive health history out of researcher dashboards.
+              </p>
+            </article>
+
+            <!-- Benefit 2: Hospital Verification -->
+            <article data-reveal style="--reveal-delay: 75ms;" class="surface-card h-full rounded-lg bg-surface-container-low border border-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
+              <div class="w-11 h-11 rounded-md bg-tertiary-container text-on-tertiary-container flex items-center justify-center">
+                <span class="material-symbols-outlined text-title-lg" aria-hidden="true">fact_check</span>
+              </div>
+              <h3 class="font-headline text-title-lg text-on-surface" data-design-text-token="title-lg">Hospital-backed verification</h3>
+              <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+                Issuers registered in the Trust Registry sign credentials cryptographically, letting downstream trials verify authenticity without querying hospital databases per match.
+              </p>
+            </article>
+
+            <!-- Benefit 3: Researcher Anonymous Matches -->
+            <article data-reveal style="--reveal-delay: 150ms;" class="surface-card h-full rounded-lg bg-surface-container-low border border-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
+              <div class="w-11 h-11 rounded-md bg-surface-container-highest text-primary border border-outline-variant flex items-center justify-center">
+                <span class="material-symbols-outlined text-title-lg" aria-hidden="true">analytics</span>
+              </div>
+              <h3 class="font-headline text-title-lg text-on-surface" data-design-text-token="title-lg">Anonymous researcher matches</h3>
+              <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">
+                Clinical research teams receive verified, anonymous match records for active trials—reducing data-handling exposure while preserving protocol eligibility fidelity.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="border-t border-outline-variant bg-surface-container-lowest py-12">
+      <div data-reveal class="max-w-7xl mx-auto px-gutter-md md:px-page-margin flex flex-col md:flex-row items-start md:items-center justify-between gap-gutter-lg">
+        <div class="flex flex-col gap-gutter-xs max-w-xl">
+          <span class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">AAROGYAN</span>
+          <p class="font-body text-body-sm text-on-surface-variant text-pretty" data-design-text-token="body-sm">
+            Prototype navigation portal. No passwords or health information are collected on this page. Researchers receive anonymous match data, and proof generation runs locally only when Real ZK mode is enabled; demo mode is labeled where active.
+          </p>
+        </div>
+
+        <nav aria-label="Portal links" class="flex flex-wrap items-center gap-gutter-lg">
+          <a data-portal-link="wallet" href="http://localhost:5174" class="font-body text-body-sm text-on-surface-variant hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm transition-colors duration-state-change" data-design-text-token="body-sm">Patient Wallet</a>
+          <a data-portal-link="hospital" href="http://localhost:5175" class="font-body text-body-sm text-on-surface-variant hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm transition-colors duration-state-change" data-design-text-token="body-sm">Hospital Issuer</a>
+          <a data-portal-link="researcher" href="http://localhost:5173" class="font-body text-body-sm text-on-surface-variant hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm transition-colors duration-state-change" data-design-text-token="body-sm">Researcher</a>
+          <a data-portal-link="admin" href="http://localhost:5176" class="font-body text-body-sm text-on-surface-variant hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm transition-colors duration-state-change" data-design-text-token="body-sm">Admin (Staff Access)</a>
+        </nav>
+      </div>
+    </footer>
+
+  </div>
+
+  <!-- Configurable Portal URLs (override window.AAROGYAN_PORTALS for production deployments) -->
+  <script>
+    (function () {
+      var defaults = {
+        researcher: 'http://localhost:5173',
+        wallet: 'http://localhost:5174',
+        hospital: 'http://localhost:5175',
+        admin: 'http://localhost:5176'
+      };
+      var config = Object.assign({}, defaults, window.AAROGYAN_PORTALS || {});
+      var links = document.querySelectorAll('[data-portal-link]');
+      for (var i = 0; i < links.length; i++) {
+        var key = links[i].getAttribute('data-portal-link');
+        if (key && config[key]) {
+          links[i].setAttribute('href', config[key]);
+        }
+      }
+    })();
+  </script>
+
+  <!-- Dropdown Interaction, Smooth Anchor Scrolling & Scroll Reveal -->
+  <script>
+    (function () {
+      var container = document.getElementById('signin-dropdown');
+      var trigger = document.getElementById('signin-menu-button');
+      var menu = document.getElementById('signin-menu');
+      if (container && trigger && menu) {
+        var items = Array.prototype.slice.call(menu.querySelectorAll('[role="menuitem"]'));
+        var isOpen = false;
+
+        function setOpen(nextOpen, focusTarget) {
+          if (isOpen === nextOpen) return;
+          isOpen = nextOpen;
+          trigger.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+          menu.setAttribute('data-open', nextOpen ? 'true' : 'false');
+          if (nextOpen && focusTarget) {
+            requestAnimationFrame(function () {
+              focusTarget.focus();
+            });
+          } else if (!nextOpen && focusTarget === 'trigger') {
+            trigger.focus();
+          }
+        }
+
+        trigger.addEventListener('click', function () {
+          setOpen(!isOpen);
+        });
+
+        trigger.addEventListener('keydown', function (event) {
+          if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            setOpen(true, items[0]);
+          } else if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            setOpen(true, items[items.length - 1]);
+          } else if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            if (!isOpen) {
+              setOpen(true, items[0]);
+            } else {
+              setOpen(false);
+            }
+          } else if (event.key === 'Escape' && isOpen) {
+            event.preventDefault();
+            setOpen(false);
+          }
+        });
+
+        menu.addEventListener('keydown', function (event) {
+          var currentIndex = items.indexOf(document.activeElement);
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            setOpen(false, 'trigger');
+          } else if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            var next = items[(currentIndex + 1) % items.length];
+            if (next) next.focus();
+          } else if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            var prev = items[(currentIndex - 1 + items.length) % items.length];
+            if (prev) prev.focus();
+          } else if (event.key === 'Home') {
+            event.preventDefault();
+            if (items[0]) items[0].focus();
+          } else if (event.key === 'End') {
+            event.preventDefault();
+            if (items[items.length - 1]) items[items.length - 1].focus();
+          } else if (event.key === ' ' && document.activeElement && document.activeElement.getAttribute('role') === 'menuitem') {
+            event.preventDefault();
+            document.activeElement.click();
+          } else if (event.key === 'Tab') {
+            setOpen(false);
+          }
+        });
+
+        for (var i = 0; i < items.length; i++) {
+          items[i].addEventListener('click', function () {
+            setOpen(false);
+          });
+        }
+
+        document.addEventListener('pointerdown', function (event) {
+          if (isOpen && !container.contains(event.target)) {
+            setOpen(false);
+          }
+        });
+
+        document.addEventListener('keydown', function (event) {
+          if (event.key === 'Escape' && isOpen) {
+            setOpen(false, 'trigger');
+          }
+        });
+      }
+
+      // Smooth scrolling for in-page navigation links while respecting reduced motion
+      var prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var anchorLinks = document.querySelectorAll('a[href^="#"]');
+      for (var a = 0; a < anchorLinks.length; a++) {
+        anchorLinks[a].addEventListener('click', function (event) {
+          var hash = this.getAttribute('href');
+          if (!hash) return;
+          if (hash === '#') {
+            event.preventDefault();
+            window.scrollTo({ top: 0, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+            return;
+          }
+          var target = document.querySelector(hash);
+          if (target) {
+            event.preventDefault();
+            target.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'start' });
+            if (history.replaceState) {
+              history.replaceState(null, '', hash);
+            }
+          }
+        });
+      }
+
+      // Scroll-triggered section and card reveal
+      var revealNodes = document.querySelectorAll('[data-reveal]');
+      if (!prefersReducedMotion && 'IntersectionObserver' in window) {
+        var observer = new IntersectionObserver(
+          function (entries) {
+            for (var j = 0; j < entries.length; j++) {
+              if (entries[j].isIntersecting) {
+                entries[j].target.classList.add('is-visible');
+                observer.unobserve(entries[j].target);
+              }
+            }
+          },
+          { threshold: 0.12, rootMargin: '0px 0px -36px 0px' }
+        );
+        for (var k = 0; k < revealNodes.length; k++) {
+          observer.observe(revealNodes[k]);
+        }
+      } else {
+        for (var m = 0; m < revealNodes.length; m++) {
+          revealNodes[m].classList.add('is-visible');
+        }
+      }
+    })();
+  </script>
+
+
+</body></html>

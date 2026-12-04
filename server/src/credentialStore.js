@@ -33,7 +33,7 @@ export async function getCredentialMetadata(id) {
   return map(get('SELECT * FROM credentials WHERE credential_id=?', [id]));
 }
 
-export async function registerCredentialMetadata(m) {
+export function registerCredentialMetadata(m) {
   run(
     `INSERT INTO credentials(credential_id,organization_id,issuer_hospital_id,issuer_name,payload_hash,credential_commitment,credential_schema_version,present_mask,issued_at,expires_at,status) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
     [

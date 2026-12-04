@@ -1,3 +1,4 @@
+import Inbox from './Inbox.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Wallet, keccak256, toUtf8Bytes, verifyMessage } from 'ethers';
@@ -31,7 +32,7 @@ import './styles.css';
 
 const API = import.meta.env.VITE_API_URL || '';
 const ZK_ENABLED = String(import.meta.env.VITE_ZK_ENABLED || 'false') === 'true';
-const STORE = 'aarogyan.encryptedCredential';
+const LEGACY_STORE = 'aarogyan.encryptedCredential';
 
 function canonical(s) {
   if (Number(s?.credentialSchemaVersion) === 2) {
@@ -196,11 +197,13 @@ function PrivacyFlowSvg() {
 }
 
 function App() {
+  const [session,setSession]=useState(null);
+  const STORE=session?`aarogyan.encryptedCredential.${session.user.userId}`:LEGACY_STORE;
   const [trials, setTrials] = useState([]);
   const [trialId, setTrialId] = useState('');
   const [credential, setCredential] = useState(null);
   const [registryInfo, setRegistryInfo] = useState(null);
-  const [pin, setPin] = useState('1234');
+  const [pin, setPin] = useState('');
   const [status, setStatus] = useState('');
   const [statusTone, setStatusTone] = useState('info');
   const [proofBundle, setProofBundle] = useState(null);
@@ -269,6 +272,7 @@ function App() {
       if (!r.ok) throw new Error(x.error || 'Credential status could not be verified.');
       meta = x;
       setRegistryInfo(x);
+      if (x.payloadHash !== calculated || Date.parse(x.expiresAt)<=Date.now()) throw new Error('Registry signature or expiry mismatch');
       if (x.status !== 'ACTIVE') throw new Error(`Credential status is ${x.status}.`);
       if (
         vc.issuerOrganizationId &&
@@ -654,7 +658,7 @@ function App() {
     try {
       const r = await fetch(`${API}/api/matches/verify`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.token || ''}` },
         body: JSON.stringify(proofBundle),
       });
       const x = await r.json();
@@ -749,7 +753,7 @@ function App() {
         </div>
       </header>
 
-      <main className="page-main">
+      <main className="page-main"><Inbox pin={pin} onPin={setPin} session={session} onSession={s=>{setSession(s);setPin('');setCredential(null);setRegistryInfo(null);setProofBundle(null);setHasSavedVault(Boolean(localStorage.getItem(s?`aarogyan.encryptedCredential.${s.user.userId}`:LEGACY_STORE)));}} onClaim={async vc=>{if(!pin||pin==='1234'||pin.length<6)throw Error('Set a wallet PIN of at least six characters before claiming.');if(localStorage.getItem(STORE)&&!window.confirm('This wallet currently stores one credential. Replace the existing credential?'))throw Error('Claim cancelled; existing wallet preserved.');const {resolvedVc}=await verifyAndLoad(vc);localStorage.setItem(STORE,JSON.stringify(await encryptJson(resolvedVc,pin)));setHasSavedVault(true);}}/>
         {status && (
           <div
             className={`callout-banner callout-banner--${

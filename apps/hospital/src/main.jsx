@@ -30,6 +30,7 @@ async function fetchWithRetry(url, options, retries = 1) {
 }
 
 const initial = {
+  patientAccountId: '',
   patientReference: '',
   patientName: '',
   age: 42,
@@ -160,6 +161,7 @@ function App() {
     try {
       const glucose = Number(form.fastingGlucoseMgDl);
       const body = {
+        patientAccountId: form.patientAccountId.trim(),
         patientReference: form.patientReference,
         patientName: form.patientName,
         age: Number(form.age),
@@ -188,11 +190,17 @@ function App() {
         notify(x.error || 'Issue failed', 'error');
         return;
       }
-      const code = x.handoffCode;
+      const code = x.handoffCode || null;
       setIssued({ ...x, transferCode: code });
-      setQr(await QRCode.toDataURL(code, { width: 420, margin: 4, errorCorrectionLevel: 'Q' }));
+      if (code) {
+        setQr(await QRCode.toDataURL(code, { width: 420, margin: 4, errorCorrectionLevel: 'Q' }));
+      } else {
+        setQr('');
+      }
       notify(
-        `Credential ${x.credentialSubject.credentialId} (Schema v2, mask ${x.credentialSubject.presentMask}) signed.`,
+        code
+          ? `Credential ${x.credentialSubject.credentialId} signed with patient-bound one-time QR.`
+          : `Credential ${x.credentialSubject.credentialId} signed for JSON export (provide an activated Patient Account ID to bind a one-time QR).`,
         'success'
       );
       refresh();
@@ -426,6 +434,19 @@ function App() {
             </div>
 
             <form className="surface-card" onSubmit={issue}>
+              <label className="field-group">
+                <span className="field-label">Target Patient Account ID (optional — required for QR claim)</span>
+                <input
+                  className="input-control input-control--mono"
+                  placeholder="Activated patient Account ID (for patient-bound one-time QR)"
+                  value={form.patientAccountId}
+                  onChange={(e) => setForm({ ...form, patientAccountId: e.target.value })}
+                />
+                <span className="field-hint">
+                  Leave blank to sign and download JSON only. Unauthenticated bearer QR handoffs are disabled; binding an activated Account ID restricts QR claim to that patient.
+                </span>
+              </label>
+
               <div className="form-grid-2">
                 <label className="field-group">
                   <span className="field-label">Hospital Patient / MRN Reference</span>
@@ -658,7 +679,7 @@ function App() {
 
               <button type="submit" className="btn btn--cyan btn--lg btn--full" disabled={issuing}>
                 <IconVerified size={18} />
-                {issuing ? 'Signing Credential…' : 'Sign & Generate Patient QR'}
+                {issuing ? 'Signing Credential…' : form.patientAccountId.trim() ? 'Sign & Generate Patient-Bound QR' : 'Sign Credential (JSON Export)'}
               </button>
             </form>
           </section>
@@ -672,10 +693,10 @@ function App() {
                     className="eyebrow-mono"
                     style={{ color: issued ? 'var(--accent-lime)' : 'var(--on-surface-variant)' }}
                   >
-                    {issued ? 'HANDOFF_READY // ONE_TIME_QR' : 'PATIENT_HANDOFF // STANDBY'}
+                    {issued ? (issued.transferCode ? 'PATIENT_BOUND_QR // ONE_TIME' : 'SIGNED_VC // JSON_EXPORT_ONLY') : 'PATIENT_HANDOFF // STANDBY'}
                   </span>
                   <h2 className="headline-md">
-                    {issued ? `Credential Issued: ${issued.credentialSubject.credentialId}` : 'One-Time QR Handoff'}
+                    {issued ? `Credential Issued: ${issued.credentialSubject.credentialId}` : 'Patient-Bound QR & JSON Export'}
                   </h2>
                 </div>
                 {issued && (
@@ -690,7 +711,7 @@ function App() {
                 <div className="empty-state">
                   <IconEmpty size={26} />
                   <span>
-                    Issue a signed patient credential to generate a one-time transfer QR and claim code.
+                    Issue a signed patient credential to download JSON, or specify an activated Patient Account ID for a patient-bound one-time QR.
                   </span>
                 </div>
               ) : (
@@ -702,33 +723,50 @@ function App() {
                     Presence Mask <code className="mono-sm">0x{Number(issued.credentialSubject.presentMask).toString(16)}</code>
                   </p>
 
-                  <div className="handoff-layout">
-                    {qr && (
-                      <div className="qr-frame">
-                        <img className="qr-image" src={qr} alt="Patient credential QR" />
-                      </div>
-                    )}
+                  {issued.transferCode ? (
+                    <div className="handoff-layout">
+                      {qr && (
+                        <div className="qr-frame">
+                          <img className="qr-image" src={qr} alt="Patient-bound credential QR" />
+                        </div>
+                      )}
 
-                    <div className="handoff-details">
-                      <span className="eyebrow-mono" style={{ color: 'var(--on-surface-variant)' }}>
-                        TRANSFER_CODE (ONE-TIME CLAIM)
-                      </span>
-                      <div className="transfer-code-box tabular-nums">{issued.transferCode}</div>
-                      <p className="field-hint" style={{ margin: 0 }}>
-                        QR contains a short one-time claim token only. It cannot be reused after the patient claims it.
-                      </p>
+                      <div className="handoff-details">
+                        <span className="eyebrow-mono" style={{ color: 'var(--on-surface-variant)' }}>
+                          PATIENT_BOUND_TRANSFER_CODE (ONE-TIME CLAIM)
+                        </span>
+                        <div className="transfer-code-box tabular-nums">{issued.transferCode}</div>
+                        <p className="field-hint" style={{ margin: 0 }}>
+                          Bound to Patient Account <code>{issued.boundToAccountId}</code>. Expires in 10 minutes, requires that patient to be signed in, and cannot be reused.
+                        </p>
+                        <div className="handoff-actions">
+                          <button type="button" className="btn" onClick={copyCode}>
+                            <IconCopy size={16} />
+                            Copy Transfer Code
+                          </button>
+                          <button type="button" className="btn" onClick={download}>
+                            <IconDownload size={16} />
+                            Download JSON
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="form-stack">
+                      <div className="callout-banner callout-banner--warning">
+                        <IconInfo size={16} />
+                        <span>
+                          {issued.handoffDisabledReason || 'No QR claim code generated without an activated Patient Account ID.'}
+                        </span>
+                      </div>
                       <div className="handoff-actions">
-                        <button type="button" className="btn" onClick={copyCode}>
-                          <IconCopy size={16} />
-                          Copy Transfer Code
-                        </button>
                         <button type="button" className="btn" onClick={download}>
                           <IconDownload size={16} />
-                          Download JSON
+                          Download Signed JSON
                         </button>
                       </div>
                     </div>
-                  </div>
+                  )}
                 </>
               )}
             </div>

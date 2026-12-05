@@ -17,6 +17,7 @@ import {
   IconEncrypted,
   IconFingerprint,
   IconInfo,
+  IconKey,
   IconLock,
   IconLockOpen,
   IconLogout,
@@ -105,13 +106,15 @@ function decodeTransfer(text) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-async function resolveTransfer(text) {
+async function resolveTransfer(text, sessionToken) {
   const raw = text.trim();
   if (raw.startsWith('aarogyan-claim:')) {
     const token = raw.slice('aarogyan-claim:'.length);
     if (!token) throw new Error('Invalid QR handoff token.');
+    if (!sessionToken) throw new Error('Sign in to your Patient Wallet before claiming a patient-bound QR code.');
     const r = await fetch(`${API}/api/hospital/handoffs/${encodeURIComponent(token)}/claim`, {
       method: 'POST',
+      headers: { Authorization: `Bearer ${sessionToken}` },
     });
     const vc = await r.json();
     if (!r.ok) throw new Error(vc.error || 'Could not claim hospital credential.');
@@ -322,7 +325,7 @@ function App() {
 
   async function importCredential() {
     try {
-      await verifyAndLoad(await resolveTransfer(importText));
+      await verifyAndLoad(await resolveTransfer(importText, session?.token));
       setImportText('');
     } catch (e) {
       notify(`Import failed: ${e.message}`, 'error');
@@ -400,7 +403,7 @@ function App() {
         async (decodedText) => {
           try {
             notify('QR detected. Claiming signed hospital credential…', 'info');
-            const vc = await resolveTransfer(decodedText);
+            const vc = await resolveTransfer(decodedText, session?.token);
             await stopScan();
             await verifyAndLoad(vc);
             notify('Hospital QR scanned. Credential signature and status verified.', 'success');
@@ -1026,13 +1029,13 @@ function App() {
                   </div>
                 )}
 
-                {/* Secondary Manual QR / Transfer-Code Import */}
+                {/* Fallback Manual QR / Transfer-Code Import */}
                 <div className="manual-import-box" id="scan-section">
                   <div className="manual-import-header">
                     <div>
-                      <span className="field-label">Manual QR or transfer-code import</span>
+                      <span className="field-label">Fallback: Manual QR or transfer-code import</span>
                       <p className="field-hint" style={{ margin: '2px 0 0' }}>
-                        Secondary option if hospital staff gave you a direct QR or transfer code.
+                        Fallback only — primary credential delivery uses your emailed invitation and inbox above.
                       </p>
                     </div>
                   </div>

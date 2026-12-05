@@ -186,4 +186,4 @@ See `docs/REGRESSION-REPORT.md` for the final regression checklist and acceptanc
 
 This is an academic prototype. It demonstrates privacy-preserving credential/proof flows, but production healthcare deployment would additionally require hardened identity management, HSM/key management, operational security, formal privacy/legal review, disaster recovery, monitoring, and regulatory governance.
 
-See [Cohort and invitation development extension](docs/COHORT-INVITATIONS.md) for the new synthetic workflow and limitations.
+See [Cohort and invitation development extension](docs/COHORT-INVITATIONS.md) for the synthetic workflow and [Email-based patient activation](docs/EMAIL-ACTIVATION.md) for Resend setup, sender verification, server-only environment variables, and local preview behavior.

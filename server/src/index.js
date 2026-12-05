@@ -35,7 +35,7 @@ import { run, all, get, audit, dbPath } from './database.js';
 const app = express();
 app.use(helmet());
 app.use(cors({ origin: true }));
-app.use(express.json({ limit: '250kb' }));
+app.use(express.json({ limit: '250kb', verify: (req, _res, buf) => { req.rawBody = buf.toString('utf8'); } }));
 
 const legacyTrialSchema = z
   .object({
@@ -81,6 +81,10 @@ const issueDemoSchema = z.object({
 
 const hospitalIssueSchema = z
   .object({
+    patientAccountId: z
+      .union([z.string().trim().max(120), z.literal(''), z.null()])
+      .optional()
+      .transform((v) => (v === '' ? undefined : v ?? undefined)),
     patientReference: z.string().min(2).max(80),
     patientName: z.string().min(2).max(120),
     age: z.number().int().min(0).max(120),
@@ -164,24 +168,64 @@ app.get('/api/hospital/credentials', ...hospitalGuard, async (req, res, next) =>
 app.post('/api/hospital/credentials', ...hospitalGuard, async (req, res, next) => {
   try {
     const input = hospitalIssueSchema.parse(req.body);
+    let targetAccount = null;
+    if (input.patientAccountId) {
+      targetAccount = get('SELECT id, org, password FROM patient_accounts WHERE id=? AND org=?', [
+        input.patientAccountId,
+        req.organization.id,
+      ]);
+      if (!targetAccount) {
+        return res.status(400).json({ error: 'Target patient Account ID was not found for your hospital organization.' });
+      }
+      if (!targetAccount.password) {
+        return res.status(400).json({ error: 'Target patient account must be activated before generating a QR claim.' });
+      }
+    }
+
     const credential = await issueHospitalCredential(input, req.organization, req.user);
-    const handoff = createCredentialHandoff(credential);
-    res.status(201).json({ ...credential, handoffCode: handoff.code, handoffExpiresAt: handoff.expiresAt });
+    if (targetAccount) {
+      const handoff = createCredentialHandoff(credential, {
+        patientAccountId: targetAccount.id,
+        organizationId: req.organization.id,
+      });
+      return res.status(201).json({
+        ...credential,
+        handoffCode: handoff.code,
+        handoffExpiresAt: handoff.expiresAt,
+        boundToAccountId: targetAccount.id,
+      });
+    }
+
+    return res.status(201).json({
+      ...credential,
+      handoffCode: null,
+      handoffExpiresAt: null,
+      boundToAccountId: null,
+      handoffDisabledReason:
+        'Unbound bearer QR handoffs are disabled. Provide an activated Patient Account ID to create a patient-bound claim QR, or use Download JSON / Cohort Invitations.',
+    });
   } catch (e) {
     next(e);
   }
 });
 
-app.post('/api/hospital/handoffs/:token/claim', (req, res) => {
-  return res.status(410).json({error:'Legacy bearer handoff disabled; use patient invitations'});
-  /*
-  const credential = claimCredentialHandoff(req.params.token);
-  if (!credential) {
-    return res
-      .status(404)
-      .json({ error: 'QR handoff expired, already used, or invalid. Ask the hospital to issue/show a new QR.' });
+app.post('/api/hospital/handoffs/:token/claim', ...requireRole('PATIENT'), async (req, res, next) => {
+  try {
+    const claimed = claimCredentialHandoff(req.params.token, req.user.userId);
+    if (!claimed.ok) {
+      return res.status(claimed.status).json({ error: claimed.error });
+    }
+    const credId = claimed.credential?.credentialSubject?.credentialId;
+    if (credId) {
+      const meta = await getCredentialMetadata(credId);
+      if (!meta || meta.status !== 'ACTIVE' || Date.parse(meta.expiresAt) <= Date.now()) {
+        return res.status(400).json({ error: 'Credential is revoked, expired, or unavailable.' });
+      }
+    }
+    res.json(claimed.credential);
+  } catch (e) {
+    next(e);
   }
-  res.json(credential); */
 });
 
 app.post('/api/hospital/credentials/:id/revoke', ...hospitalGuard, async (req, res, next) => {

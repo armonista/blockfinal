@@ -32,32 +32,58 @@ export function PatientAuth({ onAuthenticated }) {
   const [account, setAccount] = useState('');
   const [activation, setActivation] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState('');
   const lock = useRef(false);
 
   async function handleSubmit(e) {
     e.preventDefault();
     if (lock.current) return;
+    setError('');
+    setNotice('');
+
+    if (mode === 'activate') {
+      if (password.length < 12 || password.length > 72) {
+        setError('Create a password between 12 and 72 characters.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Password and confirm password do not match.');
+        return;
+      }
+    }
+
     lock.current = true;
     setBusy(mode);
-    setError('');
     try {
-      const payload =
-        mode === 'activate'
-          ? { account: account.trim(), activation: activation.trim(), password }
-          : { account: account.trim(), password };
-      const sessionData = await patientApi(mode, payload);
+      if (mode === 'activate') {
+        await patientApi('activate', {
+          account: account.trim(),
+          activation: activation.trim(),
+          password,
+        });
+        // Consume & clear one-time code and password fields; require explicit sign-in with the new password
+        setActivation('');
+        setPassword('');
+        setConfirmPassword('');
+        setMode('login');
+        setNotice(
+          'Account activated and one-time activation code consumed. Sign in below with your Account ID and new password.'
+        );
+        return;
+      }
+
+      const sessionData = await patientApi('login', {
+        account: account.trim(),
+        password,
+      });
       const list = await patientApi('invitations', undefined, sessionData.token);
       setPassword('');
+      setConfirmPassword('');
       setActivation('');
-      onAuthenticated(
-        sessionData,
-        list,
-        mode === 'activate'
-          ? 'Account activated and signed in. Review your invitations below.'
-          : 'Signed in to your Patient Privacy Wallet.'
-      );
+      onAuthenticated(sessionData, list, 'Signed in to your Patient Privacy Wallet.');
     } catch (err) {
       setError(err.message || 'Authentication failed');
     } finally {
@@ -74,7 +100,7 @@ export function PatientAuth({ onAuthenticated }) {
             <span className="eyebrow-mono">PORTAL_01 // PATIENT ACCESS</span>
             <h1 className="headline-lg">Patient Privacy Wallet</h1>
             <p className="body-muted" style={{ marginTop: '6px' }}>
-              Sign in with your account or activate a one-time hospital invitation.
+              Sign in with your account or activate an emailed hospital invitation.
             </p>
           </div>
           <div className="brand-mark">
@@ -92,7 +118,9 @@ export function PatientAuth({ onAuthenticated }) {
             onClick={() => {
               setMode('login');
               setError('');
+              setNotice('');
               setActivation('');
+              setConfirmPassword('');
             }}
           >
             Sign in
@@ -106,11 +134,19 @@ export function PatientAuth({ onAuthenticated }) {
             onClick={() => {
               setMode('activate');
               setError('');
+              setNotice('');
             }}
           >
             Activate invitation
           </button>
         </div>
+
+        {notice && (
+          <div className="callout-banner callout-banner--success" role="status">
+            <IconCheckCircle size={16} />
+            <span>{notice}</span>
+          </div>
+        )}
 
         <form className="form-stack" onSubmit={handleSubmit}>
           <label className="field-group">
@@ -122,13 +158,13 @@ export function PatientAuth({ onAuthenticated }) {
               value={account}
               disabled={!!busy}
               onChange={(e) => setAccount(e.target.value)}
-              placeholder="Hospital-provided account ID"
+              placeholder="Account ID from your invitation email"
             />
           </label>
 
           {mode === 'activate' && (
             <label className="field-group">
-              <span className="field-label">One-time invitation / activation code</span>
+              <span className="field-label">One-time activation code</span>
               <input
                 className="input-control input-control--mono"
                 type="password"
@@ -137,10 +173,10 @@ export function PatientAuth({ onAuthenticated }) {
                 value={activation}
                 disabled={!!busy}
                 onChange={(e) => setActivation(e.target.value)}
-                placeholder="Single-use activation code from hospital staff"
+                placeholder="Single-use code from your invitation email"
               />
               <span className="field-hint">
-                This code can only be used once to activate your account. Hospital staff do not send a reusable password.
+                Authorizes first-time activation only and is consumed once used. Hospital staff never send a reusable password.
               </span>
             </label>
           )}
@@ -159,18 +195,35 @@ export function PatientAuth({ onAuthenticated }) {
               value={password}
               disabled={!!busy}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder={mode === 'activate' ? 'Choose your own password (12–72 characters)' : 'Enter your account password'}
+              placeholder={mode === 'activate' ? 'Create password (12–72 characters)' : 'Enter your account password'}
             />
-            {mode === 'activate' ? (
+            {mode === 'login' && (
               <span className="field-hint">
-                Create your own account password (12–72 characters). This is separate from the local device PIN you will set later to encrypt your wallet.
-              </span>
-            ) : (
-              <span className="field-hint">
-                Use the account password you created during activation (not your local wallet PIN).
+                Use the account password you created during activation (separate from your local wallet PIN).
               </span>
             )}
           </label>
+
+          {mode === 'activate' && (
+            <label className="field-group">
+              <span className="field-label">Confirm account password</span>
+              <input
+                className="input-control"
+                type="password"
+                required
+                minLength={12}
+                maxLength={72}
+                autoComplete="new-password"
+                value={confirmPassword}
+                disabled={!!busy}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Re-enter your new account password"
+              />
+              <span className="field-hint">
+                This password unlocks your Aarogyan account. You will set a separate local PIN later to encrypt your device wallet.
+              </span>
+            </label>
+          )}
 
           {error && (
             <div className="callout-banner callout-banner--error" role="alert">
@@ -186,17 +239,17 @@ export function PatientAuth({ onAuthenticated }) {
                 ? 'Activating account…'
                 : 'Signing in…'
               : mode === 'activate'
-              ? 'Activate invitation & sign in'
-              : 'Sign in to Wallet'}
+              ? 'Activate account'
+              : 'Sign in'}
           </button>
         </form>
 
         <div className="auth-workflow-footnote">
           <span className="mono-sm" style={{ color: 'var(--primary)' }}>
-            PRIVATE WORKFLOW
+            INVITATION-ONLY ACCESS
           </span>
           <p className="field-hint" style={{ margin: 0 }}>
-            1. Activate &amp; accept hospital invitation · 2. Claim signed credential into device-encrypted storage · 3. Prove trial eligibility locally without exposing records.
+            1. Activate with your emailed Account ID and one-time code · 2. Sign in with your new password · 3. Claim your hospital credential into your device-encrypted wallet.
           </p>
         </div>
       </div>
@@ -311,7 +364,7 @@ export default function Inbox({
       {sortedInvitations.length === 0 ? (
         <div className="inbox-empty">
           <span className="body-muted" style={{ fontSize: '13px' }}>
-            No hospital invitations yet. Refresh after hospital staff prepare an invitation for your account, or import a code manually in Patient Wallet below.
+            No hospital invitations yet. Refresh after hospital staff prepare an invitation for your account.
           </span>
         </div>
       ) : (
@@ -330,9 +383,9 @@ export default function Inbox({
               : r.status === 'PENDING'
               ? 'PENDING REVIEW'
               : r.status === 'ACCEPTED'
-              ? 'CREDENTIAL PENDING'
+              ? 'ACTIVATED · CREDENTIAL PENDING'
               : r.status === 'ISSUED'
-              ? 'READY TO CLAIM'
+              ? 'CREDENTIAL READY TO CLAIM'
               : r.status;
 
             return (
@@ -356,19 +409,19 @@ export default function Inbox({
 
                   {!expired && r.status === 'PENDING' && (
                     <p className="body-muted" style={{ fontSize: '13px' }}>
-                      Review this hospital invitation. Accepting lets hospital staff sign and issue your credential.
+                      Your account is activated. Accept this invitation so hospital staff can issue your signed clinical credential.
                     </p>
                   )}
 
                   {!expired && r.status === 'ACCEPTED' && (
                     <p className="body-muted" style={{ fontSize: '13px' }}>
-                      Invitation accepted. Hospital staff still need to issue your signed credential before it can be claimed.
+                      Account activated and invitation accepted. Hospital staff still need to sign and issue your credential before claiming is available.
                     </p>
                   )}
 
                   {!expired && r.status === 'ISSUED' && (
                     <p className="body-muted" style={{ fontSize: '13px' }}>
-                      Your signed hospital credential is ready. Claim it into your encrypted local wallet.
+                      Hospital staff have issued your signed credential. Claim it directly into your device-encrypted wallet.
                     </p>
                   )}
 
@@ -403,7 +456,7 @@ export default function Inbox({
                           {credential
                             ? 'Unlocked in this browser'
                             : hasSavedVault
-                            ? 'Encrypted in this browser'
+                            ? 'Encrypted on this device'
                             : 'Not stored in this browser'}
                         </span>
                       </div>

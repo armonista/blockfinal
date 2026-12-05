@@ -173,6 +173,55 @@ function execSchema() {
       details_json TEXT NOT NULL,
       timestamp TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS patient_accounts (
+      id TEXT PRIMARY KEY,
+      org TEXT NOT NULL,
+      recipient TEXT NOT NULL,
+      password TEXT,
+      activation TEXT,
+      expires INTEGER,
+      activated_at TEXT,
+      email_verified INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT,
+      UNIQUE(org, recipient)
+    );
+    CREATE TABLE IF NOT EXISTS invitations (
+      id TEXT PRIMARY KEY,
+      org TEXT NOT NULL,
+      account TEXT NOT NULL,
+      batch TEXT NOT NULL,
+      status TEXT NOT NULL,
+      credential TEXT,
+      expires INTEGER,
+      delivery TEXT,
+      nonce TEXT,
+      nonceExpires INTEGER,
+      nonceSession TEXT,
+      activation_hash TEXT,
+      activation_expires_at INTEGER,
+      activation_used_at INTEGER,
+      email_status TEXT NOT NULL DEFAULT 'QUEUED',
+      email_delivery_status TEXT NOT NULL DEFAULT 'PENDING',
+      email_provider TEXT,
+      email_provider_id TEXT,
+      email_last_error TEXT,
+      email_sent_at INTEGER,
+      email_delivered_at INTEGER,
+      resend_count INTEGER NOT NULL DEFAULT 0,
+      last_resend_at INTEGER,
+      created_at INTEGER,
+      UNIQUE(batch, account)
+    );
+    CREATE TABLE IF NOT EXISTS email_events (
+      id TEXT PRIMARY KEY,
+      invitation_id TEXT,
+      provider TEXT NOT NULL,
+      provider_message_id TEXT,
+      event_type TEXT NOT NULL,
+      status TEXT NOT NULL,
+      detail TEXT,
+      created_at INTEGER NOT NULL
+    );
   `);
 
   // Non-destructive additive migrations for existing databases
@@ -189,7 +238,29 @@ function execSchema() {
   ensureColumn('matches', 'eligibility_status', "TEXT NOT NULL DEFAULT 'LEGACY_V1'");
   ensureColumn('matches', 'schema_version', 'INTEGER NOT NULL DEFAULT 1');
 
-  db.run('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)', ['schema_version', '2']);
+  ensureColumn('patient_accounts', 'activated_at', 'TEXT');
+  ensureColumn('patient_accounts', 'email_verified', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn('patient_accounts', 'created_at', 'TEXT');
+
+  ensureColumn('invitations', 'delivery', 'TEXT');
+  ensureColumn('invitations', 'nonce', 'TEXT');
+  ensureColumn('invitations', 'nonceExpires', 'INTEGER');
+  ensureColumn('invitations', 'nonceSession', 'TEXT');
+  ensureColumn('invitations', 'activation_hash', 'TEXT');
+  ensureColumn('invitations', 'activation_expires_at', 'INTEGER');
+  ensureColumn('invitations', 'activation_used_at', 'INTEGER');
+  ensureColumn('invitations', 'email_status', "TEXT NOT NULL DEFAULT 'QUEUED'");
+  ensureColumn('invitations', 'email_delivery_status', "TEXT NOT NULL DEFAULT 'PENDING'");
+  ensureColumn('invitations', 'email_provider', 'TEXT');
+  ensureColumn('invitations', 'email_provider_id', 'TEXT');
+  ensureColumn('invitations', 'email_last_error', 'TEXT');
+  ensureColumn('invitations', 'email_sent_at', 'INTEGER');
+  ensureColumn('invitations', 'email_delivered_at', 'INTEGER');
+  ensureColumn('invitations', 'resend_count', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('invitations', 'last_resend_at', 'INTEGER');
+  ensureColumn('invitations', 'created_at', 'INTEGER');
+
+  db.run('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)', ['schema_version', '3']);
   persist();
 }
 

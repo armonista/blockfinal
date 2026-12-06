@@ -6,7 +6,21 @@ Aarogyan uses server-side transactional email (via a provider adapter, initially
 
 ---
 
-## 1. Resend Setup & Sender-Domain Verification
+## 1. Email Provider Setup (SMTP or Resend)
+
+Aarogyan supports **SMTP** (`server/src/email/smtpProvider.js`, e.g., Gmail with an App Password) and **Resend** (`server/src/email/resendProvider.js`).
+
+### Option A: Gmail / Custom SMTP (No custom domain required)
+1. Enable 2-Step Verification on your Google account and create an **App Password** (`Google Account → Security → 2-Step Verification → App passwords`).
+2. Add these variables to `server/.env`:
+   - `SMTP_HOST=smtp.gmail.com`
+   - `SMTP_PORT=465`
+   - `SMTP_SECURE=true`
+   - `SMTP_USER=your-email@gmail.com`
+   - `SMTP_PASS=your-16-char-app-password`
+   - Optional: `EMAIL_FROM=Aarogyan <your-email@gmail.com>` (defaults to `Aarogyan <SMTP_USER>` if left blank).
+
+### Option B: Resend Setup & Sender-Domain Verification
 
 1. **Create a Resend account** at https://resend.com and generate a server API key with **Sending access** (never share this key in frontend `VITE_*` variables, client bundles, or git).
 2. **Verify your sending domain** in the Resend dashboard under **Domains**:
@@ -27,11 +41,15 @@ Configure these in `server/.env` (see `.env.example` and `server/.env.example`).
 
 | Variable | Required for real email | Default (dev) | Purpose |
 |---|---|---|---|
-| `RESEND_API_KEY` | Yes | *(empty)* | Server-only Resend bearer token used exclusively by `server/src/email/resendProvider.js`. |
-| `EMAIL_FROM` | Yes | *(empty)* | Verified sender address, e.g. `Aarogyan <noreply@mail.yourdomain.org>`. |
+| `EMAIL_PROVIDER` | Optional | `auto` | `auto` (prefers SMTP if configured, else Resend), `smtp`, `resend`, or `local_preview`. |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` | For SMTP | *(empty)* / `465` / `true` | SMTP server host, port, and TLS flag (`smtp.gmail.com`, `465`, `true`). |
+| `SMTP_USER` / `SMTP_PASS` | For SMTP | *(empty)* | Server-only SMTP username and App Password used by `server/src/email/smtpProvider.js`. |
+| `RESEND_API_KEY` | For Resend | *(empty)* | Server-only Resend bearer token used exclusively by `server/src/email/resendProvider.js`. |
+| `EMAIL_FROM` | For Resend (optional for SMTP) | *(empty)* | Sender address, e.g. `Aarogyan <noreply@mail.yourdomain.org>`. |
 | `PUBLIC_APP_URL` | Yes in prod | `http://localhost:5174` | Public HTTPS URL of the Patient Wallet included in activation emails. |
 | `RESEND_WEBHOOK_SECRET` | Optional | *(empty)* | Svix signing secret (`whsec_...`) used to verify Resend delivery webhooks at `POST /api/webhooks/resend`. |
 | `ACTIVATION_TTL_HOURS` | Optional | `48` | Single-use activation code lifetime in hours (clamped between `1` and `168`). |
+| `PASSWORD_RESET_TTL_MINUTES` | Optional | `15` | Single-use password reset token lifetime in minutes (clamped between `5` and `60`). |
 
 ---
 

@@ -223,6 +223,16 @@ function execSchema() {
       detail TEXT,
       created_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS password_resets (
+      id TEXT PRIMARY KEY,
+      subject_type TEXT NOT NULL CHECK(subject_type IN ('USER','PATIENT')),
+      subject_id TEXT NOT NULL,
+      code_hash TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      used_at INTEGER,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_password_resets_code_hash ON password_resets(code_hash);
   `);
 
   // Non-destructive additive migrations for existing databases

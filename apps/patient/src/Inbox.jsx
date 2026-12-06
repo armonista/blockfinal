@@ -1,5 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { IconCheckCircle, IconInfo, IconKey, IconLock, IconRefresh, IconShieldLock } from '../../shared/Icons.jsx';
+import PasswordInput from '../../shared/PasswordInput.jsx';
+import PasswordResetFlow from '../../shared/PasswordResetFlow.jsx';
 import '../../shared/workflow.css';
 
 const API = import.meta.env.VITE_API_URL || '';
@@ -28,7 +30,10 @@ async function patientApi(path, body, token) {
 }
 
 export function PatientAuth({ onAuthenticated }) {
-  const [mode, setMode] = useState('login');
+  const initialResetToken =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('resetToken') || '' : '';
+  const [mode, setMode] = useState(initialResetToken ? 'reset' : 'login');
+  const [resetToken, setResetToken] = useState(initialResetToken);
   const [account, setAccount] = useState('');
   const [activation, setActivation] = useState('');
   const [password, setPassword] = useState('');
@@ -37,6 +42,17 @@ export function PatientAuth({ onAuthenticated }) {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState('');
   const lock = useRef(false);
+
+  function returnToSignIn() {
+    setMode('login');
+    setResetToken('');
+    setError('');
+    setPassword('');
+    setConfirmPassword('');
+    if (typeof window !== 'undefined' && window.location.search.includes('resetToken=')) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -148,6 +164,28 @@ export function PatientAuth({ onAuthenticated }) {
           </div>
         )}
 
+        {mode === 'forgot' || mode === 'reset' ? (
+          <PasswordResetFlow
+            apiBase={API}
+            mode="patient"
+            view={mode}
+            resetToken={resetToken}
+            buttonClass="btn--cyan"
+            initialAccountId={account}
+            portalLabel="Patient Privacy Wallet"
+            onBackToLogin={returnToSignIn}
+            onResetSuccess={(data) => {
+              if (data?.accountId) setAccount(data.accountId);
+            }}
+            onSwitchToForgot={() => {
+              setResetToken('');
+              setMode('forgot');
+              if (typeof window !== 'undefined' && window.location.search.includes('resetToken=')) {
+                window.history.replaceState({}, '', window.location.pathname);
+              }
+            }}
+          />
+        ) : (
         <form className="form-stack" onSubmit={handleSubmit}>
           <label className="field-group">
             <span className="field-label">Account ID</span>
@@ -163,66 +201,72 @@ export function PatientAuth({ onAuthenticated }) {
           </label>
 
           {mode === 'activate' && (
-            <label className="field-group">
-              <span className="field-label">One-time activation code</span>
-              <input
-                className="input-control input-control--mono"
-                type="password"
-                required
-                autoComplete="off"
-                value={activation}
-                disabled={!!busy}
-                onChange={(e) => setActivation(e.target.value)}
-                placeholder="Single-use code from your invitation email"
-              />
-              <span className="field-hint">
-                Authorizes first-time activation only and is consumed once used. Hospital staff never send a reusable password.
-              </span>
-            </label>
+            <PasswordInput
+              label="One-time activation code"
+              hint="Authorizes first-time activation only and is consumed once used. Hospital staff never send a reusable password."
+              className="input-control input-control--mono"
+              required
+              autoComplete="off"
+              value={activation}
+              disabled={!!busy}
+              onChange={(e) => setActivation(e.target.value)}
+              placeholder="Single-use code from your invitation email"
+              toggleLabelShow="Show activation code"
+              toggleLabelHide="Hide activation code"
+            />
           )}
 
-          <label className="field-group">
-            <span className="field-label">
-              {mode === 'activate' ? 'Create account password' : 'Account password'}
-            </span>
-            <input
-              className="input-control"
-              type="password"
-              required
-              minLength={mode === 'activate' ? 12 : undefined}
-              maxLength={72}
-              autoComplete={mode === 'activate' ? 'new-password' : 'current-password'}
-              value={password}
-              disabled={!!busy}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={mode === 'activate' ? 'Create password (12–72 characters)' : 'Enter your account password'}
-            />
-            {mode === 'login' && (
+          <PasswordInput
+            label={mode === 'activate' ? 'Create account password' : 'Account password'}
+            className="input-control"
+            required
+            minLength={mode === 'activate' ? 12 : undefined}
+            maxLength={72}
+            autoComplete={mode === 'activate' ? 'new-password' : 'current-password'}
+            value={password}
+            disabled={!!busy}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={mode === 'activate' ? 'Create password (12–72 characters)' : 'Enter your account password'}
+            toggleLabelShow="Show account password"
+            toggleLabelHide="Hide account password"
+          />
+
+          {mode === 'login' && (
+            <div className="auth-link-row">
               <span className="field-hint">
-                Use the account password you created during activation (separate from your local wallet PIN).
+                Use the account password created during activation.
               </span>
-            )}
-          </label>
+              <button
+                type="button"
+                className="btn-link"
+                disabled={!!busy}
+                onClick={() => {
+                  setError('');
+                  setNotice('');
+                  setMode('forgot');
+                }}
+              >
+                Forgot password?
+              </button>
+            </div>
+          )}
 
           {mode === 'activate' && (
-            <label className="field-group">
-              <span className="field-label">Confirm account password</span>
-              <input
-                className="input-control"
-                type="password"
-                required
-                minLength={12}
-                maxLength={72}
-                autoComplete="new-password"
-                value={confirmPassword}
-                disabled={!!busy}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Re-enter your new account password"
-              />
-              <span className="field-hint">
-                This password unlocks your Aarogyan account. You will set a separate local PIN later to encrypt your device wallet.
-              </span>
-            </label>
+            <PasswordInput
+              label="Confirm account password"
+              hint="This password unlocks your Aarogyan account. You will set a separate local PIN later to encrypt your device wallet."
+              className="input-control"
+              required
+              minLength={12}
+              maxLength={72}
+              autoComplete="new-password"
+              value={confirmPassword}
+              disabled={!!busy}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Re-enter your new account password"
+              toggleLabelShow="Show confirm account password"
+              toggleLabelHide="Hide confirm account password"
+            />
           )}
 
           {error && (
@@ -243,6 +287,7 @@ export function PatientAuth({ onAuthenticated }) {
               : 'Sign in'}
           </button>
         </form>
+        )}
 
         <div className="auth-workflow-footnote">
           <span className="mono-sm" style={{ color: 'var(--primary)' }}>
@@ -526,20 +571,19 @@ export default function Inbox({
                 {!expired && r.status === 'ISSUED' && (
                   <div className="inbox-claim-box">
                     {!pinValid && (
-                      <label className="inbox-pin-inline">
-                        <span className="field-hint" style={{ color: 'var(--on-surface)' }}>
-                          Local wallet PIN (6+ chars, separate from account password)
-                        </span>
-                        <input
-                          className="input-control input-control--mono"
-                          type="password"
-                          autoComplete="off"
-                          value={pin === '1234' ? '' : pin}
-                          disabled={!!busy}
-                          onChange={(e) => onPin(e.target.value)}
-                          placeholder="Set device PIN to encrypt"
-                        />
-                      </label>
+                      <PasswordInput
+                        groupClassName="inbox-pin-inline"
+                        label="Local wallet PIN (6+ chars, separate from account password)"
+                        labelClassName="field-hint"
+                        className="input-control input-control--mono"
+                        autoComplete="off"
+                        value={pin === '1234' ? '' : pin}
+                        disabled={!!busy}
+                        onChange={(e) => onPin(e.target.value)}
+                        placeholder="Set device PIN to encrypt"
+                        toggleLabelShow="Show local wallet PIN"
+                        toggleLabelHide="Hide local wallet PIN"
+                      />
                     )}
                     <button
                       type="button"

@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { buildInvitationEmail } from './templates.js';
+import { buildInvitationEmail, buildPasswordResetEmail } from './templates.js';
 
 const RESEND_ENDPOINT = 'https://api.resend.com/emails';
 const WEBHOOK_TOLERANCE_SEC = 300;
@@ -54,6 +54,48 @@ export function createResendProvider({ apiKey, from, publicAppUrl, webhookSecret
         realEmailSent: true,
         emailStatus: 'SENT',
         emailDeliveryStatus: 'PROVIDER_ACCEPTED',
+        providerMessageId: data?.id || null,
+      };
+    },
+    async sendPasswordReset({ to, resetUrl, expiresAt, portalName, resetId }) {
+      const { subject, text, html } = buildPasswordResetEmail({
+        resetUrl,
+        expiresAt,
+        portalName,
+      });
+
+      const response = await fetch(RESEND_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': `aarogyan-reset-${resetId}`,
+        },
+        body: JSON.stringify({
+          from,
+          to: [to],
+          subject,
+          text,
+          html,
+          tags: [{ name: 'password_reset_id', value: String(resetId) }],
+        }),
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const errMsg = data?.message || data?.error || `Resend returned HTTP ${response.status}`;
+        return {
+          ok: false,
+          provider: 'resend',
+          realEmailSent: false,
+          error: String(errMsg).slice(0, 240),
+        };
+      }
+
+      return {
+        ok: true,
+        provider: 'resend',
+        realEmailSent: true,
         providerMessageId: data?.id || null,
       };
     },

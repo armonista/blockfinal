@@ -1,5 +1,11 @@
-import { buildInvitationEmail } from './templates.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildInvitationEmail, buildPasswordResetEmail } from './templates.js';
 import { maskEmail } from '../cohort.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const previewLogPath = path.resolve(here, '..', '..', 'data', 'local-email-preview.log');
 
 export function createLocalPreviewProvider({ publicAppUrl }) {
   return {
@@ -33,6 +39,33 @@ export function createLocalPreviewProvider({ publicAppUrl }) {
           expiresAt,
           portalUrl: publicAppUrl,
         },
+      };
+    },
+    async sendPasswordReset({ to, resetUrl, expiresAt, portalName }) {
+      const { subject, text } = buildPasswordResetEmail({
+        resetUrl,
+        expiresAt,
+        portalName,
+      });
+      fs.mkdirSync(path.dirname(previewLogPath), { recursive: true });
+      fs.appendFileSync(
+        previewLogPath,
+        JSON.stringify({
+          type: 'password_reset',
+          createdAt: new Date().toISOString(),
+          toMasked: maskEmail(to),
+          subject,
+          resetUrl,
+          expiresAt: new Date(expiresAt).toISOString(),
+          text,
+        }) + '\n',
+        'utf8'
+      );
+      return {
+        ok: true,
+        provider: 'local_preview',
+        realEmailSent: false,
+        previewLogPath,
       };
     },
   };

@@ -1,4 +1,5 @@
 import invitationRoutes from './invitations.js';
+import passwordResetRoutes from './passwordReset.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -140,6 +141,7 @@ app.post('/api/auth/login', async (req, res, next) => {
 
 app.get('/api/auth/me', requireAuth, (req, res) => res.json({ user: req.user }));
 app.use('/api/admin', adminRoutes);
+app.use('/api', passwordResetRoutes);
 app.use('/api', invitationRoutes);
 app.get('/api/health', (_req, res) =>
   res.json({ ok: true, service: 'aarogyan-api', demoMode: config.demoMode, database: dbPath() })

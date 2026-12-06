@@ -14,7 +14,7 @@ const fixtures = [
   ['P004', 67, 190, '2026-10-10', 'I10', 'p004.synthetic@aarogyan.example', false],
   ['P005', 49, 122, '2026-11-18', 'E11.9', null, false],
   ['P006', 29, 98, '2026-11-24', 'E11.9', 'p006.synthetic@aarogyan.example', true],
-  ['P007', 54, 134, '2026-11-25', 'E11.9', 'p007.synthetic@aarogyan.example', true],
+  ['P007', 54, 134, '2026-11-25', 'E11.9', 'thisisyash04@gmail.com', true],
   ['P008', 61, 158, '2026-11-27', 'E11.9', 'p008.synthetic@aarogyan.example', true],
   ['P009', 46, 104, '2026-11-28', 'I10', 'p009.synthetic@aarogyan.example', true],
   ['P010', 58, 142, '2026-11-29', 'I10', 'p010.synthetic@aarogyan.example', true],

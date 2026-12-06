@@ -36,6 +36,7 @@ const statusTone = (s) =>
 const deliveryLabels = {
   PENDING: 'Queued for dispatch',
   PROVIDER_ACCEPTED: 'Accepted by Resend (awaiting delivery webhook)',
+  SMTP_ACCEPTED: 'Sent via SMTP mail server',
   DELIVERED: 'Confirmed delivered',
   DELAYED: 'Delivery delayed',
   BOUNCED: 'Bounced by recipient mail server',
@@ -303,9 +304,10 @@ export default function Cohort({ token }) {
 
       {emailConfig && !emailConfig.configured && (
         <div className="wf-message wf-muted">
-          <strong>Local email preview mode:</strong> Server variables <code>RESEND_API_KEY</code> and{' '}
-          <code>EMAIL_FROM</code> are not configured, so real emails are not sent. Invitation dispatches return a
-          clearly labeled local preview for development testing.
+          <strong>Local email preview mode:</strong> Server SMTP (<code>SMTP_HOST</code> / <code>SMTP_USER</code> /{' '}
+          <code>SMTP_PASS</code>) or Resend (<code>RESEND_API_KEY</code> / <code>EMAIL_FROM</code>) settings are not
+          configured, so real emails are not sent. Invitation dispatches return a clearly labeled local preview for
+          development testing.
         </div>
       )}
 
@@ -477,7 +479,7 @@ export default function Cohort({ token }) {
                   const previewCount = rows.filter((r) => r.emailPreview).length;
                   const failCount = rows.filter((r) => r.status === 'failed' || r.emailStatus === 'FAILED').length;
                   setMessage(
-                    `Invitation run finished: ${sentCount} sent via Resend, ${previewCount} local preview(s) (no real email sent), ${failCount} failed/blocked.`
+                    `Invitation run finished: ${sentCount} sent via email provider, ${previewCount} local preview(s) (no real email sent), ${failCount} failed/blocked.`
                   );
                   await refresh();
                 })

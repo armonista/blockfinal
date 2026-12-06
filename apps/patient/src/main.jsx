@@ -29,6 +29,7 @@ import {
   IconShieldLock,
   IconWallet,
 } from '../../shared/Icons.jsx';
+import PasswordInput from '../../shared/PasswordInput.jsx';
 import './styles.css';
 
 const API = import.meta.env.VITE_API_URL || '';
@@ -844,27 +845,22 @@ function App() {
 
                 {!credential ? (
                   <div className="form-stack">
-                    <label className="field-group">
-                      <span className="field-label">Local wallet PIN</span>
-                      <div className="input-icon-wrap">
-                        <span className="input-icon">
-                          <IconFingerprint size={17} />
-                        </span>
-                        <input
-                          className="input-control input-control--mono input-control--with-icon"
-                          type="password"
-                          autoComplete="off"
-                          value={pin}
-                          onChange={(e) => setPin(e.target.value)}
-                          placeholder={hasSavedVault ? 'Enter your local wallet PIN' : 'Set a 6+ character local device PIN'}
-                        />
-                      </div>
-                      <span className="field-hint">
-                        {hasSavedVault
+                    <PasswordInput
+                      label="Local wallet PIN"
+                      hint={
+                        hasSavedVault
                           ? 'Encrypted credential found in this browser. Enter your device PIN to unlock (not your account password).'
-                          : 'Encrypts credentials on this device only — separate from your account password.'}
-                      </span>
-                    </label>
+                          : 'Encrypts credentials on this device only — separate from your account password.'
+                      }
+                      className="input-control input-control--mono"
+                      leadingIcon={<IconFingerprint size={17} />}
+                      autoComplete="off"
+                      value={pin}
+                      onChange={(e) => setPin(e.target.value)}
+                      placeholder={hasSavedVault ? 'Enter your local wallet PIN' : 'Set a 6+ character local device PIN'}
+                      toggleLabelShow="Show local wallet PIN"
+                      toggleLabelHide="Hide local wallet PIN"
+                    />
 
                     {hasSavedVault ? (
                       <button type="button" className="btn btn--cyan btn--lg btn--full" onClick={unlock}>
@@ -1007,20 +1003,17 @@ function App() {
                       className="form-stack"
                       style={{ paddingTop: '12px', borderTop: '1px solid var(--outline-variant)' }}
                     >
-                      <label className="field-group">
-                        <span className="field-label">Local wallet PIN (encrypt &amp; lock)</span>
-                        <input
-                          className="input-control input-control--mono"
-                          type="password"
-                          autoComplete="off"
-                          value={pin}
-                          onChange={(e) => setPin(e.target.value)}
-                          placeholder="At least 6 characters (not 1234)"
-                        />
-                        <span className="field-hint">
-                          Used only to encrypt this wallet locally. Separate from your account password.
-                        </span>
-                      </label>
+                      <PasswordInput
+                        label="Local wallet PIN (encrypt & lock)"
+                        hint="Used only to encrypt this wallet locally. Separate from your account password."
+                        className="input-control input-control--mono"
+                        autoComplete="off"
+                        value={pin}
+                        onChange={(e) => setPin(e.target.value)}
+                        placeholder="At least 6 characters (not 1234)"
+                        toggleLabelShow="Show local wallet PIN"
+                        toggleLabelHide="Hide local wallet PIN"
+                      />
                       <button type="button" className="btn btn--full" disabled={!pinValid} onClick={save}>
                         <IconLock size={16} />
                         Encrypt &amp; Lock on This Device

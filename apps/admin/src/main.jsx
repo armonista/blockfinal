@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { IconAdd, IconAdmin, IconEmpty, IconInfo, IconLogout, IconRefresh } from '../../shared/Icons.jsx';
+import PasswordInput from '../../shared/PasswordInput.jsx';
+import PasswordResetFlow from '../../shared/PasswordResetFlow.jsx';
 import './styles.css';
 
 const API = import.meta.env.VITE_API_URL || '';
@@ -27,8 +29,12 @@ function formatDetails(details) {
 }
 
 function App() {
+  const initialResetToken =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('resetToken') || '' : '';
   const [token, setToken] = useState(localStorage.getItem('bm-admin-token') || '');
   const [user, setUser] = useState(null);
+  const [authView, setAuthView] = useState(initialResetToken ? 'reset' : 'login');
+  const [resetToken, setResetToken] = useState(initialResetToken);
   const [email, setEmail] = useState('admin@aarogyan.local');
   const [password, setPassword] = useState('Admin@123');
   const [orgs, setOrgs] = useState([]);
@@ -225,7 +231,23 @@ function App() {
     }
   }
 
-  if (!token || !user) {
+  function returnToSignIn() {
+    setAuthView('login');
+    setResetToken('');
+    setStatus('');
+    if (typeof window !== 'undefined' && window.location.search.includes('resetToken=')) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }
+
+  if (!token || !user || authView === 'reset') {
+    const authHeadline =
+      authView === 'forgot'
+        ? 'Reset Admin Password'
+        : authView === 'reset'
+        ? 'Set New Admin Password'
+        : 'Admin Console Sign-In';
+
     return (
       <div className="cyber-shell">
         <div className="ambient-glows" aria-hidden="true">
@@ -252,56 +274,90 @@ function App() {
         </header>
 
         <main className="auth-stage">
-          <form className="auth-card" onSubmit={login}>
+          <div className="auth-card">
             <div className="card-header card-header--divided">
               <div>
                 <span className="eyebrow-mono">PORTAL_04 // TRUST_REGISTRY</span>
-                <h1 className="headline-md">Admin Console Sign-In</h1>
+                <h1 className="headline-md">{authHeadline}</h1>
               </div>
               <div className="brand-mark">
                 <IconAdmin size={20} />
               </div>
             </div>
 
-            <p className="body-muted">
-              Authenticate to manage approved organizations, provision staff accounts, and inspect the immutable audit log.
-            </p>
+            {authView !== 'login' ? (
+              <PasswordResetFlow
+                apiBase={API}
+                mode="user"
+                view={authView}
+                resetToken={resetToken}
+                buttonClass="btn--violet"
+                initialEmail={email}
+                portalLabel="Trust Registry Admin"
+                onBackToLogin={returnToSignIn}
+                onSwitchToForgot={() => {
+                  setResetToken('');
+                  setAuthView('forgot');
+                  if (typeof window !== 'undefined' && window.location.search.includes('resetToken=')) {
+                    window.history.replaceState({}, '', window.location.pathname);
+                  }
+                }}
+              />
+            ) : (
+              <form className="form-stack" onSubmit={login}>
+                <p className="body-muted">
+                  Authenticate to manage approved organizations, provision staff accounts, and inspect the immutable audit log.
+                </p>
 
-            <div className="form-stack">
-              <label className="field-group">
-                <span className="field-label">Administrator Email</span>
-                <input
-                  className="input-control input-control--mono"
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </label>
+                <div className="form-stack">
+                  <label className="field-group">
+                    <span className="field-label">Administrator Email</span>
+                    <input
+                      className="input-control input-control--mono"
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                  </label>
 
-              <label className="field-group">
-                <span className="field-label">Password</span>
-                <input
-                  className="input-control input-control--mono"
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </label>
-            </div>
+                  <PasswordInput
+                    label="Password"
+                    className="input-control input-control--mono"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    toggleLabelShow="Show administrator password"
+                    toggleLabelHide="Hide administrator password"
+                  />
+                </div>
 
-            {status && (
-              <div className={`callout-banner callout-banner--${statusType === 'error' ? 'error' : 'violet'}`} role="alert">
-                <IconInfo size={16} />
-                <span>{status}</span>
-              </div>
+                <div className="auth-link-row">
+                  <button
+                    type="button"
+                    className="btn-link"
+                    onClick={() => {
+                      setStatus('');
+                      setAuthView('forgot');
+                    }}
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+
+                {status && (
+                  <div className={`callout-banner callout-banner--${statusType === 'error' ? 'error' : 'violet'}`} role="alert">
+                    <IconInfo size={16} />
+                    <span>{status}</span>
+                  </div>
+                )}
+
+                <button type="submit" className="btn btn--violet btn--lg btn--full" disabled={signingIn}>
+                  {signingIn ? 'Authenticating…' : 'Authenticate to Trust Registry'}
+                </button>
+              </form>
             )}
-
-            <button type="submit" className="btn btn--violet btn--lg btn--full" disabled={signingIn}>
-              {signingIn ? 'Authenticating…' : 'Authenticate to Trust Registry'}
-            </button>
-          </form>
+          </div>
         </main>
       </div>
     );
@@ -598,17 +654,16 @@ function App() {
                 />
               </label>
 
-              <label className="field-group">
-                <span className="field-label">Temporary Password</span>
-                <input
-                  className="input-control input-control--mono"
-                  type="password"
-                  required
-                  placeholder="Minimum 8 characters"
-                  value={userForm.password}
-                  onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
-                />
-              </label>
+              <PasswordInput
+                label="Temporary Password"
+                className="input-control input-control--mono"
+                required
+                placeholder="Minimum 8 characters"
+                value={userForm.password}
+                onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
+                toggleLabelShow="Show temporary password"
+                toggleLabelHide="Hide temporary password"
+              />
 
               {userForm.role !== 'ADMIN' && (
                 <label className="field-group">

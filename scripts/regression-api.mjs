@@ -265,6 +265,46 @@ try {
     const m = await json('/api/matches', { headers: { Authorization: `Bearer ${researcher}` } });
     report('Researcher anonymous-match access', m.r.ok && Array.isArray(m.body), m.body?.error);
   }
+
+  // 4. Generic forgot-password confirmation & reset-token negative validation
+  const forgotKnown = await json('/api/auth/forgot-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'hospital@aarogyan.local' }),
+  });
+  const forgotUnknown = await json('/api/auth/forgot-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'nonexistent.user@aarogyan.example' }),
+  });
+  report(
+    'Forgot-password returns generic message without account enumeration',
+    forgotKnown.r.ok &&
+      forgotUnknown.r.ok &&
+      forgotKnown.body?.message === forgotUnknown.body?.message
+  );
+
+  const badStaffToken = await json('/api/auth/reset-password/validate?token=invalid-reset-token-00000000');
+  const badStaffReset = await json('/api/auth/reset-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: 'invalid-reset-token-00000000', newPassword: 'ValidResetPass!123' }),
+  });
+  report(
+    'Invalid staff password reset token rejected',
+    badStaffToken.r.status === 400 && badStaffReset.r.status === 400
+  );
+
+  const forgotPatient = await json('/api/patient/forgot-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'nonexistent.patient@aarogyan.example' }),
+  });
+  const badPatientToken = await json('/api/patient/reset-password/validate?token=invalid-reset-token-00000000');
+  report(
+    'Patient forgot-password generic & invalid reset token rejected',
+    forgotPatient.r.ok && forgotPatient.body?.message === forgotKnown.body?.message && badPatientToken.r.status === 400
+  );
 } catch (e) {
   report('Regression script execution', false, e.message);
 }

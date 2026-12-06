@@ -9,10 +9,20 @@ export const fields = {
 
 const fixtures = [
   ['P001', 42, 110, '2026-11-15', 'E11.9', 'pandey.da@somaiya.edu', true],
-  ['P002', 56, 145, '2026-11-20', 'E11.9', 'yashpanigrahi04@gmail.com', true],
+  ['P002', 37, 110, '2026-11-20', 'E11.9', 'yashpanigrahi04@gmail.com', true],
   ['P003', 33, null, '2026-11-22', 'E11.9', 'p003.synthetic@aarogyan.example', true],
   ['P004', 67, 190, '2026-10-10', 'I10', 'p004.synthetic@aarogyan.example', false],
   ['P005', 49, 122, '2026-11-18', 'E11.9', null, false],
+  ['P006', 29, 98, '2026-11-24', 'E11.9', 'p006.synthetic@aarogyan.example', true],
+  ['P007', 54, 134, '2026-11-25', 'E11.9', 'p007.synthetic@aarogyan.example', true],
+  ['P008', 61, 158, '2026-11-27', 'E11.9', 'p008.synthetic@aarogyan.example', true],
+  ['P009', 46, 104, '2026-11-28', 'I10', 'p009.synthetic@aarogyan.example', true],
+  ['P010', 58, 142, '2026-11-29', 'I10', 'p010.synthetic@aarogyan.example', true],
+  ['P011', 39, 116, '2026-12-01', 'I10', 'p011.synthetic@aarogyan.example', true],
+  ['P012', 71, 178, '2026-12-02', 'E11.9', 'p012.synthetic@aarogyan.example', true],
+  ['P013', 44, 126, '2026-12-03', 'E11.9', 'p013.synthetic@aarogyan.example', false],
+  ['P014', 52, null, '2026-12-04', 'I10', 'p014.synthetic@aarogyan.example', true],
+  ['P015', 35, 108, '2026-12-05', 'E11.9', null, false],
 ];
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

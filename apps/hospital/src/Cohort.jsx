@@ -561,6 +561,7 @@ export default function Cohort({ token }) {
               <table>
                 <thead>
                   <tr>
+                    <th>Patient / Recipient</th>
                     <th>Account</th>
                     <th>Invitation</th>
                     <th>Email &amp; delivery status</th>
@@ -575,6 +576,12 @@ export default function Cohort({ token }) {
                       !b.accountActivated && !['DECLINED', 'CLAIMED', 'ISSUED'].includes(b.status);
                     return (
                       <tr key={b.id}>
+                        <td>
+                          <div className="wf-stack" style={{ gap: '2px' }}>
+                            <strong>{b.patientId || 'Synthetic'}</strong>
+                            <span className="wf-muted">{b.emailMasked || '—'}</span>
+                          </div>
+                        </td>
                         <td>
                           <code>{b.account}</code>
                         </td>

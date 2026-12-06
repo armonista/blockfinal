@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { createHash, createHmac } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -386,6 +387,153 @@ if (!get('SELECT id FROM trials WHERE schema_version=2 LIMIT 1')) {
       v2CreatedAt,
       v2CreatedAt,
     ]);
+}
+
+// Seed team-shared demo credential, cohort invitation batch (P006–P008), and sample match
+// so every developer starts with identical baseline UI state while keeping P001–P005 uninvited for live tests.
+const demoCredentialId = 'BMVC-2026-DEMO0006';
+const demoNowMs = Date.now();
+const demoIssuedAt = new Date(demoNowMs - 2 * 3600 * 1000).toISOString();
+const demoCredExpiresAt = new Date(demoNowMs + 365 * 24 * 3600 * 1000).toISOString();
+const demoPayloadHash = '0x' + createHash('sha256').update(`${demoCredentialId}:P006:org-hospital-demo`).digest('hex');
+const demoCredentialCommitment = '14195803523610255694059206845826120201398572670052195469901404819008496298103';
+
+if (!get('SELECT credential_id FROM credentials LIMIT 1')) {
+  run(
+    `INSERT INTO credentials(credential_id,organization_id,issuer_hospital_id,issuer_name,payload_hash,credential_commitment,issued_at,expires_at,status,credential_schema_version,present_mask)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+    [
+      demoCredentialId,
+      'org-hospital-demo',
+      'HOSP-DEMO-001',
+      'AAROGYAN Demo Hospital',
+      demoPayloadHash,
+      demoCredentialCommitment,
+      demoIssuedAt,
+      demoCredExpiresAt,
+      'ACTIVE',
+      2,
+      7,
+    ]
+  );
+}
+
+if (!get('SELECT id FROM invitations LIMIT 1')) {
+  const recipientKey = process.env.JWT_SECRET || 'synthetic-development-only';
+  const hmacRecipient = (patientId) =>
+    createHmac('sha256', recipientKey).update(`org-hospital-demo:${patientId}`).digest('hex');
+  const demoPatientPassHash = await bcrypt.hash('DemoPatient!2026', 10);
+  const demoBatchId = 'demo-batch-2026-cohort';
+  const demoInvExpiry = demoNowMs + 7 * 24 * 3600 * 1000;
+  const demoActExpiry = demoNowMs + 48 * 3600 * 1000;
+  const demoCreatedMs = demoNowMs - 2 * 3600 * 1000;
+
+  const seedInvitations = [
+    {
+      accountId: '00000000-0000-4000-8000-000000000006',
+      patientId: 'P006',
+      invId: '00000000-0000-4000-8100-000000000006',
+      passwordHash: demoPatientPassHash,
+      activatedAt: demoIssuedAt,
+      status: 'CLAIMED',
+      credential: demoCredentialId,
+      emailStatus: 'ACTIVATED',
+      emailDeliveryStatus: 'NOT_SENT_LOCAL_PREVIEW',
+      activationHash: null,
+      activationUsedAt: demoCreatedMs + 60000,
+    },
+    {
+      accountId: '00000000-0000-4000-8000-000000000007',
+      patientId: 'P007',
+      invId: '00000000-0000-4000-8100-000000000007',
+      passwordHash: demoPatientPassHash,
+      activatedAt: demoIssuedAt,
+      status: 'ACCEPTED',
+      credential: null,
+      emailStatus: 'ACTIVATED',
+      emailDeliveryStatus: 'NOT_SENT_LOCAL_PREVIEW',
+      activationHash: null,
+      activationUsedAt: demoCreatedMs + 120000,
+    },
+    {
+      accountId: '00000000-0000-4000-8000-000000000008',
+      patientId: 'P008',
+      invId: '00000000-0000-4000-8100-000000000008',
+      passwordHash: null,
+      activatedAt: null,
+      status: 'PENDING',
+      credential: null,
+      emailStatus: 'LOCAL_PREVIEW',
+      emailDeliveryStatus: 'NOT_SENT_LOCAL_PREVIEW',
+      activationHash: createHash('sha256').update('demo-pending-p008').digest('hex'),
+      activationUsedAt: null,
+    },
+  ];
+
+  for (const row of seedInvitations) {
+    const rec = hmacRecipient(row.patientId);
+    if (!get('SELECT id FROM patient_accounts WHERE org=? AND recipient=?', ['org-hospital-demo', rec])) {
+      run(
+        `INSERT INTO patient_accounts(id,org,recipient,password,activation,expires,activated_at,email_verified,created_at)
+         VALUES(?,?,?,?,NULL,?,?,1,?)`,
+        [row.accountId, 'org-hospital-demo', rec, row.passwordHash, demoInvExpiry, row.activatedAt, demoIssuedAt]
+      );
+      run(
+        `INSERT INTO invitations(
+          id,org,account,batch,status,credential,expires,activation_hash,activation_expires_at,activation_used_at,
+          email_status,email_delivery_status,email_provider,email_sent_at,resend_count,created_at
+        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)`,
+        [
+          row.invId,
+          'org-hospital-demo',
+          row.accountId,
+          demoBatchId,
+          row.status,
+          row.credential,
+          demoInvExpiry,
+          row.activationHash,
+          demoActExpiry,
+          row.activationUsedAt,
+          row.emailStatus,
+          row.emailDeliveryStatus,
+          'local_preview',
+          demoCreatedMs,
+          demoCreatedMs,
+        ]
+      );
+    }
+  }
+}
+
+if (!get('SELECT match_id FROM matches LIMIT 1')) {
+  const sampleTrial = get('SELECT id FROM trials WHERE schema_version=2 ORDER BY id ASC LIMIT 1');
+  const sampleRev = sampleTrial
+    ? get('SELECT revision, criteria_hash, rules_commitment FROM trial_revisions WHERE trial_id=? AND status=? ORDER BY revision DESC LIMIT 1', [
+        sampleTrial.id,
+        'PUBLISHED',
+      ])
+    : null;
+  if (sampleTrial && sampleRev) {
+    run(
+      `INSERT INTO matches(match_id,trial_id,trial_revision,criteria_hash,rules_commitment,eligibility_status,schema_version,ephemeral_patient,credential_commitment,verified_at,verification,tx_hash,block_number)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [
+        '00000000-0000-4000-9000-000000000001',
+        sampleTrial.id,
+        sampleRev.revision,
+        sampleRev.criteria_hash,
+        sampleRev.rules_commitment,
+        'DEMO_ONLY',
+        2,
+        '0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
+        demoCredentialCommitment,
+        demoIssuedAt,
+        'DEMO_ONLY',
+        null,
+        null,
+      ]
+    );
+  }
 }
 
 export function audit(action, actor = {}, details = {}) {

@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import { randomUUID, randomBytes, createHash, createHmac, createCipheriv, createDecipheriv, timingSafeEqual } from 'node:crypto';
 import { run, get, all, atomic, db, audit } from './database.js';
 import { requireApprovedRole, requireRole, patientSession } from './auth.js';
-import { adapter, fields, validateQuery, matches, credentialInput, validateCandidateForInvitation } from './cohort.js';
+import { adapter, fields, validateQuery, matches, credentialInput, validateCandidateForInvitation, maskEmail } from './cohort.js';
 import { issueHospitalCredential } from './issuer.js';
 import { getEmailProvider, getEmailProviderStatus, verifyResendWebhookRequest } from './email/index.js';
 
@@ -691,13 +691,17 @@ router.post(
   })
 );
 
-router.get('/hospital/batches', ...hospital, (req, res) => {
+router.get('/hospital/batches', ...hospital, async (req, res) => {
   const now = Date.now();
+  const sourceRows = await adapter.read();
+  const byRecipient = new Map(sourceRows.map((src) => [recipientFor(req.organization.id, src.id), src]));
+
   const rows = all(
     `SELECT i.id, i.batch, i.account, i.status, i.credential, i.expires,
             i.email_status, i.email_delivery_status, i.email_provider,
             i.email_last_error, i.email_sent_at, i.email_delivered_at,
             i.activation_expires_at, i.activation_used_at, i.resend_count, i.created_at,
+            a.recipient AS account_recipient,
             CASE WHEN a.password IS NOT NULL THEN 1 ELSE 0 END AS account_activated
      FROM invitations i
      JOIN patient_accounts a ON a.id = i.account
@@ -709,6 +713,7 @@ router.get('/hospital/batches', ...hospital, (req, res) => {
   res.json(
     rows.map((r) => {
       const activated = Boolean(r.account_activated);
+      const sourceRow = byRecipient.get(r.account_recipient);
       const actExpired =
         !activated &&
         r.activation_expires_at != null &&
@@ -725,6 +730,8 @@ router.get('/hospital/batches', ...hospital, (req, res) => {
         id: r.id,
         batch: r.batch,
         account: r.account,
+        patientId: sourceRow?.id || null,
+        emailMasked: sourceRow?.email ? maskEmail(sourceRow.email) : null,
         status: r.status,
         credential: r.credential || null,
         expires: Number(r.expires || 0),

@@ -7,7 +7,8 @@
     "start": "node src/index.js",
     "db:init": "node scripts/db-init.mjs",
     "db:status": "node scripts/db-status.mjs",
-    "db:backup": "node scripts/db-backup.mjs"
+    "db:backup": "node scripts/db-backup.mjs",
+    "db:reset-demo": "node scripts/db-reset-demo.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",

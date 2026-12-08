@@ -465,10 +465,15 @@ body {
   padding-left: 38px;
 }
 
+.input-control--with-toggle {
+  padding-right: 42px;
+}
+
 .input-icon-wrap {
   position: relative;
   display: flex;
   align-items: center;
+  width: 100%;
 }
 
 .input-icon {
@@ -478,6 +483,67 @@ body {
   font-size: 17px;
   pointer-events: none;
   display: inline-flex;
+}
+
+.input-toggle-btn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--on-surface-variant);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 120ms var(--ease-state), background-color 120ms var(--ease-state), border-color 120ms var(--ease-state);
+}
+
+.input-toggle-btn:hover {
+  color: var(--on-surface);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.input-toggle-btn:focus-visible {
+  outline: 2px solid var(--portal-accent);
+  outline-offset: 1px;
+  color: var(--on-surface);
+}
+
+.auth-link-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.btn-link {
+  background: transparent;
+  border: 0;
+  padding: 2px 0;
+  color: var(--portal-accent-text);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.btn-link:hover {
+  color: var(--on-surface);
+}
+
+.btn-link:focus-visible {
+  outline: 2px solid var(--portal-accent);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 
 .input-control::placeholder {

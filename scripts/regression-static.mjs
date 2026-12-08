@@ -40,7 +40,7 @@ const database=text('server/src/database.js');
 ok('project-local SQLite database',database.includes("'data', 'aarogyan.sqlite'") && !database.includes('process.env.DATABASE_PATH'));
 ok('raw handoff credential table removed',!database.includes('credential_json'));
 
-for(const p of ['apps/shared/criteria.js','server/src/index.js','server/src/database.js','server/src/auth.js','server/src/issuer.js','server/src/zkPoseidon.js','server/src/store.js','server/src/credentialStore.js','server/src/handoffStore.js','server/src/chain.js','scripts/setup-env.mjs']){
+for(const p of ['apps/shared/criteria.js','server/src/index.js','server/src/database.js','server/src/auth.js','server/src/issuer.js','server/src/zkPoseidon.js','server/src/store.js','server/src/credentialStore.js','server/src/handoffStore.js','server/src/chain.js','server/src/passwordReset.js','server/src/email/index.js','server/src/email/smtpProvider.js','scripts/setup-env.mjs']){
   try { execFileSync(process.execPath,['--check',path.join(root,p)],{stdio:'pipe'}); ok(`node syntax: ${p}`,true); }
   catch(e){ ok(`node syntax: ${p}`,false,String(e.stderr||e.message)); }
 }

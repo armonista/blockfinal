@@ -1,4 +1,4 @@
-import Inbox from './Inbox.jsx';
+import Inbox, { PatientAuth } from './Inbox.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Wallet, keccak256, toUtf8Bytes, verifyMessage } from 'ethers';
@@ -20,6 +20,7 @@ import {
   IconKey,
   IconLock,
   IconLockOpen,
+  IconLogout,
   IconMemory,
   IconPin,
   IconQrScanner,
@@ -28,6 +29,7 @@ import {
   IconShieldLock,
   IconWallet,
 } from '../../shared/Icons.jsx';
+import PasswordInput from '../../shared/PasswordInput.jsx';
 import './styles.css';
 
 const API = import.meta.env.VITE_API_URL || '';
@@ -105,13 +107,15 @@ function decodeTransfer(text) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-async function resolveTransfer(text) {
+async function resolveTransfer(text, sessionToken) {
   const raw = text.trim();
   if (raw.startsWith('aarogyan-claim:')) {
     const token = raw.slice('aarogyan-claim:'.length);
     if (!token) throw new Error('Invalid QR handoff token.');
+    if (!sessionToken) throw new Error('Sign in to your Patient Wallet before claiming a patient-bound QR code.');
     const r = await fetch(`${API}/api/hospital/handoffs/${encodeURIComponent(token)}/claim`, {
       method: 'POST',
+      headers: { Authorization: `Bearer ${sessionToken}` },
     });
     const vc = await r.json();
     if (!r.ok) throw new Error(vc.error || 'Could not claim hospital credential.');
@@ -126,93 +130,26 @@ function outcomeBadgeClass(outcome) {
   return 'status-pill--error';
 }
 
-function PrivacyFlowSvg() {
-  return (
-    <svg
-      viewBox="0 0 640 180"
-      width="100%"
-      height="176"
-      role="img"
-      aria-label="Encrypted credential blocks moving through a zero-knowledge network shield"
-      style={{ display: 'block', background: 'linear-gradient(135deg, #060911 0%, #0d1527 60%, #111830 100%)' }}
-    >
-      <defs>
-        <linearGradient id="argFlowLine" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stopColor="#00F0FF" stopOpacity="0.85" />
-          <stop offset="50%" stopColor="#8D4FFF" stopOpacity="0.85" />
-          <stop offset="100%" stopColor="#9DF800" stopOpacity="0.9" />
-        </linearGradient>
-      </defs>
-      <g stroke="#253147" strokeWidth="1" opacity="0.45">
-        <line x1="0" y1="45" x2="640" y2="45" />
-        <line x1="0" y1="90" x2="640" y2="90" />
-        <line x1="0" y1="135" x2="640" y2="135" />
-        <line x1="160" y1="0" x2="160" y2="180" />
-        <line x1="320" y1="0" x2="320" y2="180" />
-        <line x1="480" y1="0" x2="480" y2="180" />
-      </g>
-
-      <path d="M 122 90 L 270 90" stroke="url(#argFlowLine)" strokeWidth="2.5" strokeDasharray="6 5" />
-      <path d="M 370 90 L 518 90" stroke="url(#argFlowLine)" strokeWidth="2.5" strokeDasharray="6 5" />
-
-      <rect x="28" y="48" width="112" height="84" rx="8" fill="#101626" stroke="#00F0FF" strokeOpacity="0.7" />
-      <text x="84" y="76" textAnchor="middle" fill="#00F0FF" fontSize="10" fontFamily="monospace">
-        01 // ISSUER
-      </text>
-      <text x="84" y="98" textAnchor="middle" fill="#E2E8F5" fontSize="12" fontWeight="600" fontFamily="sans-serif">
-        Signed VC
-      </text>
-      <text x="84" y="116" textAnchor="middle" fill="#9FB0C9" fontSize="10" fontFamily="monospace">
-        SCHEMA_V2
-      </text>
-
-      <polygon
-        points="320,26 374,48 374,94 320,152 266,94 266,48"
-        fill="#161E31"
-        stroke="#8D4FFF"
-        strokeWidth="2"
-      />
-      <text x="320" y="76" textAnchor="middle" fill="#D2BBFF" fontSize="10" fontFamily="monospace">
-        LOCAL_VAULT
-      </text>
-      <text x="320" y="96" textAnchor="middle" fill="#DBFCFF" fontSize="13" fontWeight="700" fontFamily="sans-serif">
-        ZK PROVER
-      </text>
-      <text x="320" y="116" textAnchor="middle" fill="#9DF800" fontSize="10" fontFamily="monospace">
-        ZERO_PII_OUT
-      </text>
-
-      <rect x="500" y="48" width="112" height="84" rx="8" fill="#101626" stroke="#9DF800" strokeOpacity="0.7" />
-      <text x="556" y="76" textAnchor="middle" fill="#9DF800" fontSize="10" fontFamily="monospace">
-        03 // PROOF
-      </text>
-      <text x="556" y="98" textAnchor="middle" fill="#E2E8F5" fontSize="12" fontWeight="600" fontFamily="sans-serif">
-        Trial Match
-      </text>
-      <text x="556" y="116" textAnchor="middle" fill="#9FB0C9" fontSize="10" fontFamily="monospace">
-        REV_BOUND
-      </text>
-    </svg>
-  );
-}
-
 function App() {
-  const [session,setSession]=useState(null);
-  const STORE=session?`aarogyan.encryptedCredential.${session.user.userId}`:LEGACY_STORE;
+  const [session, setSession] = useState(null);
+  const [invitations, setInvitations] = useState([]);
+  const STORE = session ? `aarogyan.encryptedCredential.${session.user.userId}` : LEGACY_STORE;
   const [trials, setTrials] = useState([]);
   const [trialId, setTrialId] = useState('');
   const [credential, setCredential] = useState(null);
   const [registryInfo, setRegistryInfo] = useState(null);
+  const [lastClaimedInfo, setLastClaimedInfo] = useState(null);
   const [pin, setPin] = useState('');
   const [status, setStatus] = useState('');
   const [statusTone, setStatusTone] = useState('info');
   const [proofBundle, setProofBundle] = useState(null);
   const [proofStage, setProofStage] = useState('idle');
+  const [lastSubmission, setLastSubmission] = useState(null);
   const [importText, setImportText] = useState('');
   const [showImport, setShowImport] = useState(false);
   const [scanning, setScanning] = useState(false);
-  const [hasSavedVault, setHasSavedVault] = useState(() => Boolean(localStorage.getItem(STORE)));
-  const [activeTab, setActiveTab] = useState('vault');
+  const [hasSavedVault, setHasSavedVault] = useState(() => Boolean(localStorage.getItem(LEGACY_STORE)));
+  const [activeTab, setActiveTab] = useState('inbox');
   const scannerRef = useRef(null);
 
   function notify(msg, tone = 'info') {
@@ -221,20 +158,57 @@ function App() {
   }
 
   useEffect(() => {
+    if (!session) return;
     fetch(`${API}/api/trials`)
       .then((r) => r.json())
       .then((x) => {
         setTrials(x);
-        // Prefer first v2 published trial if available, else first trial
         const v2 = x.find((t) => t.schemaVersion === 2 && t.activeRevision?.status === 'PUBLISHED');
         const first = v2 || x[0];
         if (first) setTrialId(String(first.id));
       })
       .catch((e) => notify(e.message, 'error'));
+  }, [session]);
+
+  useEffect(() => {
     return () => {
       void stopScan();
     };
   }, []);
+
+  function handleAuthenticated(nextSession, initialInvitations, welcomeMsg) {
+    const nextStore = `aarogyan.encryptedCredential.${nextSession.user.userId}`;
+    setSession(nextSession);
+    setInvitations(Array.isArray(initialInvitations) ? initialInvitations : []);
+    setPin('');
+    setCredential(null);
+    setRegistryInfo(null);
+    setLastClaimedInfo(null);
+    setProofBundle(null);
+    setProofStage('idle');
+    setLastSubmission(null);
+    setShowImport(false);
+    setHasSavedVault(Boolean(localStorage.getItem(nextStore)));
+    setActiveTab('inbox');
+    notify(welcomeMsg || 'Signed in.', 'success');
+  }
+
+  function handleSignOut() {
+    void stopScan();
+    setSession(null);
+    setInvitations([]);
+    setPin('');
+    setCredential(null);
+    setRegistryInfo(null);
+    setLastClaimedInfo(null);
+    setProofBundle(null);
+    setProofStage('idle');
+    setLastSubmission(null);
+    setImportText('');
+    setShowImport(false);
+    setStatus('');
+    setHasSavedVault(Boolean(localStorage.getItem(LEGACY_STORE)));
+  }
 
   const trial = trials.find((t) => String(t.id) === String(trialId));
   const activeRevision = trial?.schemaVersion === 2 ? trial.activeRevision : null;
@@ -242,6 +216,11 @@ function App() {
   const credSchemaVersion = Number(
     credential?.credentialSubject?.credentialSchemaVersion || credential?.credentialSchemaVersion || 1
   );
+
+  const hasReadyInvitation = useMemo(() => {
+    const now = Date.now();
+    return invitations.some((r) => r.status === 'ISSUED' && now < r.expires);
+  }, [invitations]);
 
   const localEval = useMemo(() => {
     if (!credential || !trial) return null;
@@ -272,7 +251,9 @@ function App() {
       if (!r.ok) throw new Error(x.error || 'Credential status could not be verified.');
       meta = x;
       setRegistryInfo(x);
-      if (x.payloadHash !== calculated || Date.parse(x.expiresAt)<=Date.now()) throw new Error('Registry signature or expiry mismatch');
+      if (x.payloadHash !== calculated || Date.parse(x.expiresAt) <= Date.now()) {
+        throw new Error('Registry signature or expiry mismatch');
+      }
       if (x.status !== 'ACTIVE') throw new Error(`Credential status is ${x.status}.`);
       if (
         vc.issuerOrganizationId &&
@@ -296,6 +277,7 @@ function App() {
     setCredential(resolvedVc);
     setProofBundle(null);
     setProofStage('idle');
+    setLastSubmission(null);
     setShowImport(false);
     notify(`Hospital signature and status verified. Credential ${id || ''} loaded locally.`, 'success');
     return { resolvedVc, meta };
@@ -344,7 +326,7 @@ function App() {
 
   async function importCredential() {
     try {
-      await verifyAndLoad(await resolveTransfer(importText));
+      await verifyAndLoad(await resolveTransfer(importText, session?.token));
       setImportText('');
     } catch (e) {
       notify(`Import failed: ${e.message}`, 'error');
@@ -352,14 +334,22 @@ function App() {
   }
 
   async function save() {
-    if (!credential) return notify('Load a credential first.', 'error');
+    if (!credential) return notify('Load or unlock a credential first.', 'error');
+    if (!pin || pin === '1234' || pin.length < 6) {
+      return notify('Set a local wallet PIN of at least 6 characters (not 1234) before encrypting.', 'error');
+    }
     localStorage.setItem(STORE, JSON.stringify(await encryptJson(credential, pin)));
     setHasSavedVault(true);
+    setLastClaimedInfo({
+      issuerName: credential.issuerName || credential.issuer?.name || credential.issuer || null,
+      validUntil: credential.validUntil || null,
+    });
     setCredential(null);
     setProofBundle(null);
     setProofStage('idle');
+    setLastSubmission(null);
     setRegistryInfo(null);
-    notify('Credential encrypted locally. Raw fields were not sent to the research portal or blockchain.', 'success');
+    notify('Credential encrypted and locked on this device. Enter your local PIN to unlock.', 'success');
   }
 
   async function unlock() {
@@ -402,7 +392,7 @@ function App() {
     }
     await stopScan();
     setScanning(true);
-    setActiveTab('scan');
+    setActiveTab('vault');
     notify('Starting camera… Allow camera permission when Chrome asks.', 'info');
     await new Promise((resolve) => setTimeout(resolve, 50));
     try {
@@ -414,7 +404,7 @@ function App() {
         async (decodedText) => {
           try {
             notify('QR detected. Claiming signed hospital credential…', 'info');
-            const vc = await resolveTransfer(decodedText);
+            const vc = await resolveTransfer(decodedText, session?.token);
             await stopScan();
             await verifyAndLoad(vc);
             notify('Hospital QR scanned. Credential signature and status verified.', 'success');
@@ -441,7 +431,7 @@ function App() {
   }
 
   async function prove() {
-    if (!credential || !trial) return notify('Unlock/import a credential and choose a trial.', 'error');
+    if (!credential || !trial) return notify('Unlock or claim a credential and choose a trial.', 'error');
     let verified;
     try {
       verified = await verifyAndLoad(credential);
@@ -545,7 +535,6 @@ function App() {
       return notify('Selected trial has no published criteria revision yet.', 'error');
     }
 
-    // Verify canonical criteria hash locally before evaluating/proving
     const computedHash = sha256Hex(canonicalJson(activeRevision.criteria));
     if (computedHash !== activeRevision.criteriaHash) {
       return notify('Criteria integrity hash mismatch! Refusing to generate proof.', 'error');
@@ -664,6 +653,13 @@ function App() {
       const x = await r.json();
       if (r.ok) {
         setProofStage('submitted');
+        setLastSubmission({
+          matchId: x.matchId,
+          eligibilityStatus: x.eligibilityStatus,
+          verification: x.verification,
+          trialId: proofBundle.trialId,
+          revision: proofBundle.revision || null,
+        });
         notify(
           `Anonymous match accepted (${x.eligibilityStatus}): ${String(x.matchId).slice(0, 24)}…`,
           'success'
@@ -678,9 +674,6 @@ function App() {
 
   function jumpToSection(tab, id) {
     setActiveTab(tab);
-    if (tab === 'scan' && !scanning) {
-      void startScan();
-    }
     const el = document.getElementById(id);
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -708,6 +701,8 @@ function App() {
       ? 'EXPIRED'
       : registryInfo?.status || 'ACTIVE';
 
+  const pinValid = Boolean(pin && pin !== '1234' && pin.length >= 6);
+
   return (
     <div className="cyber-shell">
       <div className="ambient-glows" aria-hidden="true">
@@ -725,18 +720,12 @@ function App() {
             <div className="brand-titles">
               <span className="brand-title">AAROGYAN // Patient Wallet</span>
               <span className="brand-sub">
-                {credential?.credentialSubject?.credentialId
+                {session && credential?.credentialSubject?.credentialId
                   ? `CREDENTIAL: ${credential.credentialSubject.credentialId} (v${credSchemaVersion})`
                   : 'ZK_CLINICAL_TRUST // LOCAL_DEVICE_VAULT'}
               </span>
             </div>
           </div>
-
-          <nav aria-label="Privacy flow steps" className="patient-nav-pills">
-            <span className="patient-nav-pill patient-nav-pill--active">01 Patient Wallet</span>
-            <span className="patient-nav-pill">02 Local Prover</span>
-            <span className="patient-nav-pill">03 Revision-Bound Match</span>
-          </nav>
 
           <div className="topbar-actions">
             <span
@@ -746,423 +735,394 @@ function App() {
               <span className="status-dot" />
               {ZK_ENABLED ? 'REAL_ZK_MODE' : 'DEMO_MODE'}
             </span>
-            <span className={`status-pill ${credential ? 'status-pill--cyan' : ''}`}>
-              {credential ? 'VAULT_UNLOCKED' : hasSavedVault ? 'VAULT_ENCRYPTED' : 'NO_SAVED_VAULT'}
-            </span>
+            {!session ? (
+              <span className="status-pill status-pill--cyan">AUTH_REQUIRED</span>
+            ) : (
+              <span className={`status-pill ${credential ? 'status-pill--cyan' : ''}`}>
+                {credential ? 'VAULT_UNLOCKED' : hasSavedVault ? 'VAULT_ENCRYPTED' : 'NO_SAVED_VAULT'}
+              </span>
+            )}
           </div>
         </div>
       </header>
 
-      <main className="page-main"><Inbox pin={pin} onPin={setPin} session={session} onSession={s=>{setSession(s);setPin('');setCredential(null);setRegistryInfo(null);setProofBundle(null);setHasSavedVault(Boolean(localStorage.getItem(s?`aarogyan.encryptedCredential.${s.user.userId}`:LEGACY_STORE)));}} onClaim={async vc=>{if(!pin||pin==='1234'||pin.length<6)throw Error('Set a wallet PIN of at least six characters before claiming.');if(localStorage.getItem(STORE)&&!window.confirm('This wallet currently stores one credential. Replace the existing credential?'))throw Error('Claim cancelled; existing wallet preserved.');const {resolvedVc}=await verifyAndLoad(vc);localStorage.setItem(STORE,JSON.stringify(await encryptJson(resolvedVc,pin)));setHasSavedVault(true);}}/>
-        {status && (
-          <div
-            className={`callout-banner callout-banner--${
-              statusTone === 'error' ? 'error' : statusTone === 'success' ? 'success' : 'cyan'
-            }`}
-            role="status"
-          >
-            <IconInfo size={17} />
-            <span style={{ flex: 1 }}>{status}</span>
-            <button type="button" className="btn btn--sm" onClick={() => setStatus('')}>
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {!credential ? (
-          <div className="patient-signin-grid">
-            <section className="patient-story-col" id="trials-section">
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px' }}>
-                <span className="status-pill status-pill--cyan">
-                  <IconShieldLock size={14} />
-                  ZERO-KNOWLEDGE CLINICAL MATCHING
-                </span>
-                <span className="mono-sm" style={{ color: 'var(--on-surface-variant)' }}>
-                  {trials.length} OPEN {trials.length === 1 ? 'TRIAL' : 'TRIALS'} AVAILABLE
-                </span>
-              </div>
-
-              <h1 className="display-hero">Prove trial eligibility without exposing your medical record.</h1>
-
-              <p className="body-muted" style={{ fontSize: '15.5px', maxWidth: '62ch' }}>
-                AAROGYAN separates clinical verification from patient identity. Your hospital signs a Schema v2
-                credential once; your device stores it encrypted and proves trial-specific rules locally against
-                immutable published revisions.
+      {/* Logged-Out State: Focused Sign-In / Invitation Activation Only */}
+      {!session ? (
+        <PatientAuth onAuthenticated={handleAuthenticated} />
+      ) : (
+        <main className="page-main">
+          {/* Compact Signed-In Account Header */}
+          <section className="account-header-bar" aria-label="Signed-in account">
+            <div className="account-header-copy">
+              <span className="eyebrow-mono">PORTAL_01 // PATIENT PRIVACY WALLET</span>
+              <h1 className="headline-md" style={{ margin: 0 }}>
+                Patient Privacy Wallet
+              </h1>
+              <p className="body-muted" style={{ fontSize: '13.5px' }}>
+                Accept hospital invitations, store your signed credential encrypted on this device, and submit anonymous trial eligibility proofs.
               </p>
+            </div>
 
-              <div className="hero-diagram-card">
-                <PrivacyFlowSvg />
-                <div className="scan-overlay" />
-                <div className="hero-diagram-footer">
-                  <span className="mono-sm" style={{ color: 'var(--accent-cyan)' }}>
-                    CRYPTOGRAPHIC_DATA_FLOW // NO_PII_TRANSIT
-                  </span>
-                  <span className="mono-sm" style={{ color: ZK_ENABLED ? 'var(--accent-lime)' : 'var(--warning)' }}>
-                    {ZK_ENABLED ? 'AES-256-GCM + GROTH16_V2' : 'AES-256-GCM + DEMO_ENVELOPE'}
-                  </span>
-                </div>
-              </div>
+            <div className="account-header-actions">
+              <span className="status-pill status-pill--lime" title={`Account ID: ${session.user.userId}`}>
+                <span className="status-dot" />
+                SIGNED IN · {String(session.user.userId).slice(0, 8)}…
+              </span>
+              <button type="button" className="btn btn--danger-soft btn--sm" onClick={handleSignOut}>
+                <IconLogout size={15} />
+                Sign out
+              </button>
+            </div>
+          </section>
 
-              <div className="journey-grid">
-                <div className="journey-step">
-                  <span className="mono-sm" style={{ color: 'var(--accent-cyan)' }}>
-                    01 // HOSPITAL
-                  </span>
-                  <h2>Signs Schema v2 VC</h2>
-                  <p>Binds verified labs, diagnoses, and boolean flags into a Poseidon(12) commitment.</p>
-                </div>
-                <div className="journey-step journey-step--active">
-                  <span className="mono-sm" style={{ color: 'var(--accent-cyan)' }}>
-                    02 // PATIENT DEVICE
-                  </span>
-                  <h2>Stores Privately</h2>
-                  <p>AES-256-GCM encrypted local vault. Zero cloud raw clinical data.</p>
-                </div>
-                <div className="journey-step">
-                  <span className="mono-sm" style={{ color: 'var(--accent-lime)' }}>
-                    03 // LOCAL PROVER
-                  </span>
-                  <h2>Proves Trial Revision</h2>
-                  <p>Evaluates typed rules &amp; AND/OR groups locally against immutable criteria hashes.</p>
-                </div>
-                <div className="journey-step">
-                  <span className="mono-sm" style={{ color: 'var(--accent-lime)' }}>
-                    04 // RESEARCHER
-                  </span>
-                  <h2>Anonymous Match</h2>
-                  <p>Receives revision-bound proof status without seeing any patient attribute.</p>
-                </div>
-              </div>
-            </section>
+          {status && (
+            <div
+              className={`callout-banner callout-banner--${
+                statusTone === 'error' ? 'error' : statusTone === 'success' ? 'success' : 'cyan'
+              }`}
+              role="status"
+            >
+              <IconInfo size={17} />
+              <span style={{ flex: 1 }}>{status}</span>
+              <button type="button" className="btn btn--sm" onClick={() => setStatus('')}>
+                Dismiss
+              </button>
+            </div>
+          )}
 
-            <section className="patient-wallet-col" id="vault-section">
-              <div className="surface-card surface-card--glass surface-card--cyan">
+          {/* Compact, Secondary Invitation Inbox */}
+          <Inbox
+            session={session}
+            invitations={invitations}
+            onInvitationsChange={setInvitations}
+            pin={pin}
+            onPin={setPin}
+            credential={credential}
+            effectiveCredStatus={effectiveCredStatus}
+            hasSavedVault={hasSavedVault}
+            lastClaimedInfo={lastClaimedInfo}
+            onClaim={async (vc) => {
+              if (!pin || pin === '1234' || pin.length < 6) {
+                throw new Error('Set a local wallet PIN of at least 6 characters (not 1234) before claiming.');
+              }
+              if (
+                localStorage.getItem(STORE) &&
+                !window.confirm('This wallet currently stores one credential. Replace the existing credential?')
+              ) {
+                throw new Error('Claim cancelled; existing wallet preserved.');
+              }
+              const { resolvedVc } = await verifyAndLoad(vc);
+              localStorage.setItem(STORE, JSON.stringify(await encryptJson(resolvedVc, pin)));
+              setHasSavedVault(true);
+              setLastClaimedInfo({
+                issuerName: resolvedVc.issuerName || resolvedVc.issuer?.name || resolvedVc.issuer || null,
+                validUntil: resolvedVc.validUntil || null,
+              });
+            }}
+          />
+
+          {/* Main Two-Column Desktop Workspace: Patient Wallet | Trial Eligibility */}
+          <div className="patient-vault-grid">
+            {/* Left Column: Patient Wallet */}
+            <section className="vault-col" id="vault-section" aria-label="Patient Wallet">
+              <article className="surface-card surface-card--glass surface-card--cyan">
                 <div className="card-header card-header--divided">
                   <div>
-                    <span className="eyebrow-mono">PORTAL_01 // PATIENT_WALLET</span>
-                    <h2 className="headline-md">Unlock or Import Credential</h2>
+                    <span className="eyebrow-mono">LOCAL DEVICE VAULT</span>
+                    <h2 className="headline-md">Patient Wallet</h2>
                   </div>
-                  <IconKey size={22} />
-                </div>
-
-                <div className="callout-banner callout-banner--lime">
-                  <IconEncrypted size={18} />
-                  <div>
-                    <strong style={{ color: 'var(--secondary)', display: 'block', fontSize: '12.5px' }}>
-                      Stored encrypted on this device
-                    </strong>
-                    <span style={{ fontSize: '12px' }}>
-                      Your local PIN derives an AES-256-GCM key via PBKDF2. Never transmitted.
-                    </span>
-                  </div>
-                </div>
-
-                {!ZK_ENABLED && (
-                  <div className="callout-banner callout-banner--warning">
-                    <IconInfo size={17} />
-                    <span style={{ fontSize: '12px' }}>
-                      <strong>Demo Mode active:</strong> local proofs use a simulated demo envelope unless{' '}
-                      <code>VITE_ZK_ENABLED=true</code>.
-                    </span>
-                  </div>
-                )}
-
-                <div className="quick-action-grid" id="scan-section">
-                  <button type="button" className="quick-tile quick-tile--primary" onClick={startScan}>
-                    <IconQrScanner size={22} />
-                    <span>Scan Hospital QR</span>
-                  </button>
-                  <button type="button" className="quick-tile quick-tile--secondary" onClick={loadDemo}>
-                    <IconMemory size={22} />
-                    <span>Load Demo Credential</span>
-                  </button>
-                </div>
-
-                {scanning && (
-                  <div className="scanner-box">
-                    <div id="aarogyan-qr-reader" />
-                    <p className="field-hint" style={{ margin: 0 }}>
-                      Use the rear camera and keep the full hospital QR inside the square.
-                    </p>
-                    <button type="button" className="btn btn--danger-soft btn--full" onClick={() => void stopScan()}>
-                      Stop Camera
-                    </button>
-                  </div>
-                )}
-
-                <div className="form-stack" style={{ paddingTop: '6px', borderTop: '1px solid var(--outline-variant)' }}>
-                  <label className="field-group">
-                    <span className="field-label">Local Wallet PIN / Passphrase</span>
-                    <div className="input-icon-wrap">
-                      <span className="input-icon">
-                        <IconFingerprint size={17} />
-                      </span>
-                      <input
-                        className="input-control input-control--mono input-control--with-icon"
-                        type="password"
-                        autoComplete="current-password"
-                        value={pin}
-                        onChange={(e) => setPin(e.target.value)}
-                      />
-                    </div>
-                    <span className="field-hint">
-                      {hasSavedVault
-                        ? 'Encrypted credential detected in this browser. Enter PIN to unlock.'
-                        : 'Used to encrypt or unlock your credential locally.'}
-                    </span>
-                  </label>
-
-                  <button type="button" className="btn btn--cyan btn--lg btn--full" onClick={unlock}>
-                    <IconLockOpen size={18} />
-                    Unlock Local Wallet
-                  </button>
-                </div>
-
-                <div className="form-stack" style={{ paddingTop: '10px', borderTop: '1px solid var(--outline-variant)' }}>
-                  <label className="field-group">
-                    <span className="field-label">Import Transfer Code / Credential JSON</span>
-                    <textarea
-                      className="input-control input-control--mono"
-                      rows={3}
-                      value={importText}
-                      onChange={(e) => setImportText(e.target.value)}
-                      placeholder="aarogyan-claim:… or aarogyan-vc:… or paste credential JSON"
-                    />
-                  </label>
-
-                  <button type="button" className="btn btn--full" onClick={importCredential}>
-                    <IconPin size={17} />
-                    Verify &amp; Import Credential
-                  </button>
-                </div>
-              </div>
-            </section>
-          </div>
-        ) : (
-          <div className="patient-vault-grid">
-            {/* Left Column: Device Vault, Quick Scan/Import & Credential Card */}
-            <section className="vault-col" id="vault-section">
-              <div className="trust-banner">
-                <div className="trust-shield-box">
-                  <IconEncrypted size={24} />
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                  <strong style={{ color: 'var(--primary)', fontSize: '14px' }}>
-                    Stored encrypted on this device
-                  </strong>
-                  <span className="body-muted" style={{ fontSize: '12.5px' }}>
-                    Proofs are generated locally. Raw clinical data never leaves your device.
+                  <span className={`status-pill ${credential ? 'status-pill--lime' : hasSavedVault ? 'status-pill--cyan' : ''}`}>
+                    {credential ? 'UNLOCKED' : hasSavedVault ? 'ENCRYPTED' : 'EMPTY'}
                   </span>
                 </div>
-              </div>
 
-              <div className="quick-action-grid" id="scan-section">
-                <button type="button" className="quick-tile quick-tile--primary" onClick={startScan}>
-                  <IconQrScanner size={22} />
-                  <span>Scan Hospital QR</span>
-                </button>
-                <button
-                  type="button"
-                  className="quick-tile quick-tile--secondary"
-                  onClick={() => setShowImport((v) => !v)}
-                >
-                  <IconPin size={22} />
-                  <span>{showImport ? 'Hide Import' : 'Import Code / JSON'}</span>
-                </button>
-              </div>
-
-              {scanning && (
-                <div className="scanner-box">
-                  <div id="aarogyan-qr-reader" />
-                  <p className="field-hint" style={{ margin: 0 }}>
-                    Use the rear camera and keep the full hospital QR inside the square.
-                  </p>
-                  <button type="button" className="btn btn--danger-soft btn--full" onClick={() => void stopScan()}>
-                    Stop Camera
-                  </button>
+                <div className="wallet-security-note">
+                  <IconEncrypted size={18} />
+                  <span className="body-muted" style={{ fontSize: '12.5px' }}>
+                    Stored encrypted on this device with AES-256-GCM using your local wallet PIN (PBKDF2). Raw medical attributes never leave this browser.
+                  </span>
                 </div>
-              )}
 
-              {showImport && (
-                <div className="surface-card surface-card--low">
-                  <label className="field-group">
-                    <span className="field-label">Transfer Code / Credential JSON</span>
-                    <textarea
+                {!credential ? (
+                  <div className="form-stack">
+                    <PasswordInput
+                      label="Local wallet PIN"
+                      hint={
+                        hasSavedVault
+                          ? 'Encrypted credential found in this browser. Enter your device PIN to unlock (not your account password).'
+                          : 'Encrypts credentials on this device only — separate from your account password.'
+                      }
                       className="input-control input-control--mono"
-                      rows={3}
-                      value={importText}
-                      onChange={(e) => setImportText(e.target.value)}
-                      placeholder="aarogyan-claim:… or aarogyan-vc:… or paste credential JSON"
+                      leadingIcon={<IconFingerprint size={17} />}
+                      autoComplete="off"
+                      value={pin}
+                      onChange={(e) => setPin(e.target.value)}
+                      placeholder={hasSavedVault ? 'Enter your local wallet PIN' : 'Set a 6+ character local device PIN'}
+                      toggleLabelShow="Show local wallet PIN"
+                      toggleLabelHide="Hide local wallet PIN"
                     />
-                  </label>
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    <button type="button" className="btn btn--cyan" style={{ flex: 1 }} onClick={importCredential}>
-                      Verify &amp; Import
-                    </button>
-                    <button type="button" className="btn" onClick={loadDemo}>
-                      Load Demo
-                    </button>
-                  </div>
-                </div>
-              )}
 
-              {/* Credential Status & Sealed Clinical Attributes */}
-              <article className="surface-card surface-card--low">
-                <div className="card-header">
-                  <div>
-                    <span className="eyebrow-mono" style={{ color: 'var(--on-surface-variant)' }}>
-                      CREDENTIAL_STATUS // SCHEMA_V{credSchemaVersion}
-                    </span>
-                    <h2 className="headline-sm" style={{ marginTop: '4px' }}>
-                      {credential.issuerName || credential.issuer?.name || credential.issuer || 'Unknown hospital'}
-                    </h2>
-                    <span className="mono-sm" style={{ color: 'var(--on-surface-variant)' }}>
-                      ID: {credential.credentialSubject.credentialId}
-                    </span>
+                    {hasSavedVault ? (
+                      <button type="button" className="btn btn--cyan btn--lg btn--full" onClick={unlock}>
+                        <IconLockOpen size={18} />
+                        Unlock Local Wallet
+                      </button>
+                    ) : (
+                      <div className="callout-banner callout-banner--cyan">
+                        <IconInfo size={16} />
+                        <span style={{ fontSize: '12.5px' }}>
+                          {hasReadyInvitation
+                            ? 'Enter a 6+ character local PIN above, then click Claim to Wallet in your invitation inbox.'
+                            : 'No credential unlocked yet. Accept and claim an invitation above, or import a hospital code below.'}
+                        </span>
+                      </div>
+                    )}
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span
-                      className={`status-pill ${
-                        effectiveCredStatus === 'ACTIVE'
-                          ? 'status-pill--success'
-                          : effectiveCredStatus === 'EXPIRED'
-                          ? 'status-pill--warning'
-                          : 'status-pill--error'
-                      }`}
+                ) : (
+                  <div className="form-stack">
+                    {/* Credential Status & Sealed Clinical Attributes */}
+                    <div className="card-header">
+                      <div>
+                        <span className="eyebrow-mono" style={{ color: 'var(--on-surface-variant)' }}>
+                          CREDENTIAL_STATUS // SCHEMA_V{credSchemaVersion}
+                        </span>
+                        <h3 className="headline-sm" style={{ marginTop: '4px' }}>
+                          {credential.issuerName || credential.issuer?.name || credential.issuer || 'Unknown hospital'}
+                        </h3>
+                        <span className="mono-sm" style={{ color: 'var(--on-surface-variant)' }}>
+                          ID: {credential.credentialSubject.credentialId}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <span
+                          className={`status-pill ${
+                            effectiveCredStatus === 'ACTIVE'
+                              ? 'status-pill--success'
+                              : effectiveCredStatus === 'EXPIRED'
+                              ? 'status-pill--warning'
+                              : 'status-pill--error'
+                          }`}
+                        >
+                          {effectiveCredStatus}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn--sm"
+                          onClick={refreshCredentialStatus}
+                          title="Verify status against Trust Registry"
+                          aria-label="Verify credential status against Trust Registry"
+                        >
+                          <IconRefresh size={14} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="credential-attrs">
+                      <div className="cred-attr">
+                        <span className="cred-attr-k">Patient</span>
+                        <span className="cred-attr-v">{credential.credentialSubject.patientName}</span>
+                      </div>
+                      <div className="cred-attr">
+                        <span className="cred-attr-k">Age (ZK)</span>
+                        <span className="cred-attr-v tabular-nums">{credential.credentialSubject.age} yrs</span>
+                      </div>
+                      <div className="cred-attr">
+                        <span className="cred-attr-k">Fasting Glucose (ZK)</span>
+                        <span className="cred-attr-v tabular-nums">
+                          {credential.credentialSubject.fastingGlucoseMgDl ?? credential.credentialSubject.biomarker} mg/dL
+                        </span>
+                      </div>
+                      <div className="cred-attr">
+                        <span className="cred-attr-k">Diagnosis Code (ZK)</span>
+                        <span className="cred-attr-v tabular-nums">{credential.credentialSubject.diagnosisCode}</span>
+                      </div>
+                      <div className="cred-attr">
+                        <span className="cred-attr-k">HbA1c (ZK if present)</span>
+                        <span className="cred-attr-v tabular-nums">
+                          {credential.credentialSubject.hba1c != null
+                            ? `${credential.credentialSubject.hba1c}%`
+                            : 'Not verified'}
+                        </span>
+                      </div>
+                      <div className="cred-attr">
+                        <span className="cred-attr-k">BMI (ZK if present)</span>
+                        <span className="cred-attr-v tabular-nums">
+                          {credential.credentialSubject.bmi != null
+                            ? `${credential.credentialSubject.bmi} kg/m²`
+                            : 'Not verified'}
+                        </span>
+                      </div>
+                      <div className="cred-attr">
+                        <span className="cred-attr-k">Sex (ZK if present)</span>
+                        <span className="cred-attr-v">{credential.credentialSubject.sex || 'Not provided'}</span>
+                      </div>
+                      <div className="cred-attr">
+                        <span className="cred-attr-k">Lab Date (ZK if present)</span>
+                        <span className="cred-attr-v tabular-nums">
+                          {credential.credentialSubject.labDate || 'Not provided'}
+                        </span>
+                      </div>
+                      <div className="cred-attr">
+                        <span className="cred-attr-k">Pregnant / Cancer (ZK if verified)</span>
+                        <span className="cred-attr-v">
+                          Pregnant:{' '}
+                          {credential.credentialSubject.pregnantStatus ||
+                            (credential.credentialSubject.pregnant ? 'true' : 'unknown')}{' '}
+                          · Cancer:{' '}
+                          {credential.credentialSubject.cancerStatus ||
+                            (credential.credentialSubject.cancer ? 'true' : 'unknown')}
+                        </span>
+                      </div>
+                      <div className="cred-attr">
+                        <span className="cred-attr-k">Region / Citizenship (Review-only)</span>
+                        <span className="cred-attr-v">
+                          {credential.credentialSubject.region || '—'} / {credential.credentialSubject.citizenship || '—'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {credential.validUntil && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          paddingTop: '10px',
+                          borderTop: '1px solid var(--outline-variant)',
+                        }}
+                      >
+                        <span className="mono-sm" style={{ color: 'var(--on-surface-variant)' }}>
+                          SIG: ETHEREUM_PERSONAL_2026
+                        </span>
+                        <span className="mono-sm tabular-nums" style={{ color: 'var(--accent-cyan)' }}>
+                          VALID UNTIL: {new Date(credential.validUntil).toLocaleDateString()}
+                        </span>
+                      </div>
+                    )}
+
+                    <div
+                      className="form-stack"
+                      style={{ paddingTop: '12px', borderTop: '1px solid var(--outline-variant)' }}
                     >
-                      {effectiveCredStatus}
-                    </span>
+                      <PasswordInput
+                        label="Local wallet PIN (encrypt & lock)"
+                        hint="Used only to encrypt this wallet locally. Separate from your account password."
+                        className="input-control input-control--mono"
+                        autoComplete="off"
+                        value={pin}
+                        onChange={(e) => setPin(e.target.value)}
+                        placeholder="At least 6 characters (not 1234)"
+                        toggleLabelShow="Show local wallet PIN"
+                        toggleLabelHide="Hide local wallet PIN"
+                      />
+                      <button type="button" className="btn btn--full" disabled={!pinValid} onClick={save}>
+                        <IconLock size={16} />
+                        Encrypt &amp; Lock on This Device
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Fallback Manual QR / Transfer-Code Import */}
+                <div className="manual-import-box" id="scan-section">
+                  <div className="manual-import-header">
+                    <div>
+                      <span className="field-label">Fallback: Manual QR or transfer-code import</span>
+                      <p className="field-hint" style={{ margin: '2px 0 0' }}>
+                        Fallback only — primary credential delivery uses your emailed invitation and inbox above.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="manual-import-actions">
                     <button
                       type="button"
                       className="btn btn--sm"
-                      onClick={refreshCredentialStatus}
-                      title="Verify status against Trust Registry"
+                      onClick={() => (scanning ? void stopScan() : void startScan())}
                     >
-                      <IconRefresh size={14} />
+                      <IconQrScanner size={15} />
+                      {scanning ? 'Stop Camera' : 'Scan Hospital QR'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      aria-expanded={showImport}
+                      onClick={() => setShowImport((v) => !v)}
+                    >
+                      <IconPin size={15} />
+                      {showImport ? 'Hide Code Import' : 'Paste Transfer Code / JSON'}
+                    </button>
+                    <button type="button" className="btn btn--sm" onClick={loadDemo}>
+                      <IconMemory size={15} />
+                      Load Demo Credential
                     </button>
                   </div>
-                </div>
 
-                <div className="credential-attrs">
-                  <div className="cred-attr">
-                    <span className="cred-attr-k">Patient</span>
-                    <span className="cred-attr-v">{credential.credentialSubject.patientName}</span>
-                  </div>
-                  <div className="cred-attr">
-                    <span className="cred-attr-k">Age (ZK)</span>
-                    <span className="cred-attr-v tabular-nums">{credential.credentialSubject.age} yrs</span>
-                  </div>
-                  <div className="cred-attr">
-                    <span className="cred-attr-k">Fasting Glucose (ZK)</span>
-                    <span className="cred-attr-v tabular-nums">
-                      {credential.credentialSubject.fastingGlucoseMgDl ?? credential.credentialSubject.biomarker} mg/dL
-                    </span>
-                  </div>
-                  <div className="cred-attr">
-                    <span className="cred-attr-k">Diagnosis Code (ZK)</span>
-                    <span className="cred-attr-v tabular-nums">{credential.credentialSubject.diagnosisCode}</span>
-                  </div>
-                  <div className="cred-attr">
-                    <span className="cred-attr-k">HbA1c (ZK if present)</span>
-                    <span className="cred-attr-v tabular-nums">
-                      {credential.credentialSubject.hba1c != null
-                        ? `${credential.credentialSubject.hba1c}%`
-                        : 'Not verified'}
-                    </span>
-                  </div>
-                  <div className="cred-attr">
-                    <span className="cred-attr-k">BMI (ZK if present)</span>
-                    <span className="cred-attr-v tabular-nums">
-                      {credential.credentialSubject.bmi != null
-                        ? `${credential.credentialSubject.bmi} kg/m²`
-                        : 'Not verified'}
-                    </span>
-                  </div>
-                  <div className="cred-attr">
-                    <span className="cred-attr-k">Sex (ZK if present)</span>
-                    <span className="cred-attr-v">{credential.credentialSubject.sex || 'Not provided'}</span>
-                  </div>
-                  <div className="cred-attr">
-                    <span className="cred-attr-k">Lab Date (ZK if present)</span>
-                    <span className="cred-attr-v tabular-nums">
-                      {credential.credentialSubject.labDate || 'Not provided'}
-                    </span>
-                  </div>
-                  <div className="cred-attr">
-                    <span className="cred-attr-k">Pregnant / Cancer (ZK if verified)</span>
-                    <span className="cred-attr-v">
-                      Pregnant: {credential.credentialSubject.pregnantStatus || (credential.credentialSubject.pregnant ? 'true' : 'unknown')} ·
-                      Cancer: {credential.credentialSubject.cancerStatus || (credential.credentialSubject.cancer ? 'true' : 'unknown')}
-                    </span>
-                  </div>
-                  <div className="cred-attr">
-                    <span className="cred-attr-k">Region / Citizenship (Review-only)</span>
-                    <span className="cred-attr-v">
-                      {credential.credentialSubject.region || '—'} / {credential.credentialSubject.citizenship || '—'}
-                    </span>
-                  </div>
-                </div>
+                  {scanning && (
+                    <div className="scanner-box">
+                      <div id="aarogyan-qr-reader" />
+                      <p className="field-hint" style={{ margin: 0 }}>
+                        Use the rear camera and keep the full hospital QR inside the square.
+                      </p>
+                      <button type="button" className="btn btn--danger-soft btn--full" onClick={() => void stopScan()}>
+                        Stop Camera
+                      </button>
+                    </div>
+                  )}
 
-                {credential.validUntil && (
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      paddingTop: '10px',
-                      borderTop: '1px solid var(--outline-variant)',
-                    }}
-                  >
-                    <span className="mono-sm" style={{ color: 'var(--on-surface-variant)' }}>
-                      SIG: ETHEREUM_PERSONAL_2026
-                    </span>
-                    <span className="mono-sm tabular-nums" style={{ color: 'var(--accent-cyan)' }}>
-                      EXP: {new Date(credential.validUntil).toLocaleDateString()}
-                    </span>
-                  </div>
-                )}
-
-                <div
-                  className="form-stack"
-                  style={{ paddingTop: '12px', borderTop: '1px solid var(--outline-variant)' }}
-                >
-                  <label className="field-group">
-                    <span className="field-label">Local Wallet PIN (Encrypt &amp; Lock)</span>
-                    <input
-                      className="input-control input-control--mono"
-                      type="password"
-                      value={pin}
-                      onChange={(e) => setPin(e.target.value)}
-                    />
-                  </label>
-                  <button type="button" className="btn btn--full" onClick={save}>
-                    <IconLock size={16} />
-                    Encrypt &amp; Save to Device
-                  </button>
+                  {showImport && (
+                    <div className="form-stack">
+                      <label className="field-group">
+                        <span className="field-label">Transfer Code / Credential JSON</span>
+                        <textarea
+                          className="input-control input-control--mono"
+                          rows={3}
+                          value={importText}
+                          onChange={(e) => setImportText(e.target.value)}
+                          placeholder="aarogyan-claim:… or aarogyan-vc:… or paste credential JSON"
+                        />
+                      </label>
+                      <button type="button" className="btn btn--full" onClick={importCredential}>
+                        <IconPin size={16} />
+                        Verify &amp; Import Credential
+                      </button>
+                    </div>
+                  )}
                 </div>
               </article>
             </section>
 
-            {/* Right Column: Available Trials & Local ZK Proof */}
-            <section className="vault-col" id="trials-section">
-              <div className="card-header" style={{ alignItems: 'center' }}>
-                <h2 className="headline-sm">Available Trials</h2>
-                <span className="mono-sm" style={{ color: 'var(--accent-lime)' }}>
-                  PROOF GENERATED LOCALLY
-                </span>
-              </div>
-
-              {!ZK_ENABLED && (
-                <div className="callout-banner callout-banner--warning">
-                  <IconInfo size={17} />
-                  <span style={{ fontSize: '12.5px' }}>
-                    <strong>Demo Mode:</strong> proof envelope is simulated unless <code>VITE_ZK_ENABLED=true</code>.
+            {/* Right Column: Trial Eligibility */}
+            <section className="vault-col" id="trials-section" aria-label="Trial Eligibility">
+              <article className="surface-card">
+                <div className="card-header card-header--divided">
+                  <div>
+                    <span className="eyebrow-mono">LOCAL ELIGIBILITY &amp; PROVER</span>
+                    <h2 className="headline-md">Trial Eligibility</h2>
+                  </div>
+                  <span className="mono-sm" style={{ color: 'var(--accent-lime)' }}>
+                    {trials.length} OPEN {trials.length === 1 ? 'TRIAL' : 'TRIALS'}
                   </span>
                 </div>
-              )}
 
-              <article className="surface-card">
+                {!ZK_ENABLED ? (
+                  <div className="callout-banner callout-banner--warning">
+                    <IconInfo size={17} />
+                    <span style={{ fontSize: '12.5px' }}>
+                      <strong>Demo Mode:</strong> proofs use a simulated demo envelope unless{' '}
+                      <code>VITE_ZK_ENABLED=true</code>.
+                    </span>
+                  </div>
+                ) : (
+                  <div className="callout-banner callout-banner--lime">
+                    <IconShieldLock size={17} />
+                    <span style={{ fontSize: '12.5px' }}>
+                      <strong>Real Groth16 ZK active:</strong> eligibility proofs are generated cryptographically on this device.
+                    </span>
+                  </div>
+                )}
+
                 <label className="field-group">
-                  <span className="field-label">Select Clinical Trial</span>
+                  <span className="field-label">Available Clinical Trials</span>
                   <select
                     className="input-control"
                     value={trialId}
@@ -1170,6 +1130,7 @@ function App() {
                       setTrialId(e.target.value);
                       setProofBundle(null);
                       setProofStage('idle');
+                      setLastSubmission(null);
                     }}
                   >
                     {trials.length === 0 && <option value="">No open trials available</option>}
@@ -1232,7 +1193,7 @@ function App() {
                           {activeRevision.criteria.rootOperator}
                         </div>
 
-                        {localEval && (
+                        {localEval ? (
                           <div className="eval-list">
                             {localEval.groupResults.map((g, gi) => (
                               <div className="eval-group" key={g.id}>
@@ -1258,6 +1219,25 @@ function App() {
                               </div>
                             ))}
                           </div>
+                        ) : (
+                          <div className="eval-list">
+                            {activeRevision.criteria.groups.map((g, gi) => (
+                              <div className="eval-group" key={g.id}>
+                                <strong className="mono-sm" style={{ color: 'var(--accent-cyan)' }}>
+                                  {gi > 0 ? `${activeRevision.criteria.rootOperator} ` : ''}
+                                  {g.label} ({g.operator})
+                                </strong>
+                                {g.rules.map((r) => (
+                                  <div className="eval-rule-row" key={r.id}>
+                                    <span style={{ fontSize: '12.5px', color: 'var(--on-surface)' }}>
+                                      {formatRuleSummary(r)}
+                                    </span>
+                                    <span className="status-pill">CRITERION</span>
+                                  </div>
+                                ))}
+                              </div>
+                            ))}
+                          </div>
                         )}
 
                         {localEval?.hasReviewRules && (
@@ -1278,6 +1258,15 @@ function App() {
                       </div>
                     )}
                   </>
+                )}
+
+                {!credential && (
+                  <div className="callout-banner callout-banner--cyan">
+                    <IconLock size={16} />
+                    <span style={{ fontSize: '12.5px' }}>
+                      Claim or unlock your credential in <strong>Patient Wallet</strong> to run the local eligibility check and generate a proof.
+                    </span>
+                  </div>
                 )}
 
                 <div className="proof-progress-box">
@@ -1307,12 +1296,23 @@ function App() {
                   </div>
                 </div>
 
+                {lastSubmission && (
+                  <div className="callout-banner callout-banner--success" role="status">
+                    <IconCheckCircle size={17} />
+                    <span style={{ fontSize: '12.5px' }}>
+                      <strong>Submitted anonymously</strong> ({lastSubmission.eligibilityStatus} · {lastSubmission.verification || (ZK_ENABLED ? 'ON_CHAIN' : 'DEMO')}) — Match ID{' '}
+                      <code>{String(lastSubmission.matchId).slice(0, 20)}…</code>. Researchers receive match status only, never raw clinical values.
+                    </span>
+                  </div>
+                )}
+
                 <div className="form-stack">
                   <button
                     type="button"
                     className="btn btn--lime btn--lg btn--full"
                     onClick={prove}
                     disabled={
+                      !credential ||
                       !trial ||
                       proofStage === 'generating' ||
                       (trial.schemaVersion === 2 && (!activeRevision || activeRevision.zkRuleCount === 0))
@@ -1325,7 +1325,7 @@ function App() {
                   <button
                     type="button"
                     className="btn btn--cyan btn--lg btn--full"
-                    disabled={!proofBundle}
+                    disabled={!credential || !proofBundle}
                     onClick={submit}
                   >
                     <IconCheckCircle size={18} />
@@ -1335,35 +1335,37 @@ function App() {
               </article>
             </section>
           </div>
-        )}
-      </main>
+        </main>
+      )}
 
-      <nav aria-label="Wallet navigation" className="mobile-bottom-nav">
-        <button
-          type="button"
-          className={`mobile-nav-btn ${activeTab === 'vault' ? 'mobile-nav-btn--active' : ''}`}
-          onClick={() => jumpToSection('vault', 'vault-section')}
-        >
-          <IconWallet size={19} />
-          <span>VAULT</span>
-        </button>
-        <button
-          type="button"
-          className={`mobile-nav-btn ${activeTab === 'scan' ? 'mobile-nav-btn--active' : ''}`}
-          onClick={() => jumpToSection('scan', 'scan-section')}
-        >
-          <IconQrScanner size={19} />
-          <span>SCAN_QR</span>
-        </button>
-        <button
-          type="button"
-          className={`mobile-nav-btn ${activeTab === 'trials' ? 'mobile-nav-btn--active' : ''}`}
-          onClick={() => jumpToSection('trials', 'trials-section')}
-        >
-          <IconScience size={19} />
-          <span>TRIALS</span>
-        </button>
-      </nav>
+      {session && (
+        <nav aria-label="Wallet navigation" className="mobile-bottom-nav">
+          <button
+            type="button"
+            className={`mobile-nav-btn ${activeTab === 'inbox' ? 'mobile-nav-btn--active' : ''}`}
+            onClick={() => jumpToSection('inbox', 'inbox-section')}
+          >
+            <IconKey size={19} />
+            <span>INBOX</span>
+          </button>
+          <button
+            type="button"
+            className={`mobile-nav-btn ${activeTab === 'vault' ? 'mobile-nav-btn--active' : ''}`}
+            onClick={() => jumpToSection('vault', 'vault-section')}
+          >
+            <IconWallet size={19} />
+            <span>WALLET</span>
+          </button>
+          <button
+            type="button"
+            className={`mobile-nav-btn ${activeTab === 'trials' ? 'mobile-nav-btn--active' : ''}`}
+            onClick={() => jumpToSection('trials', 'trials-section')}
+          >
+            <IconScience size={19} />
+            <span>TRIALS</span>
+          </button>
+        </nav>
+      )}
     </div>
   );
 }

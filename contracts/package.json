@@ -3,10 +3,10 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "compile": "hardhat compile",
-    "node": "hardhat node",
-    "deploy:local": "hardhat run scripts/deploy.js --network localhost",
-    "test": "hardhat test"
+    "compile": "hardhat compile --config hardhat.config.cjs",
+    "node": "hardhat node --config hardhat.config.cjs",
+    "deploy:local": "hardhat run scripts/deploy.js --network localhost --config hardhat.config.cjs",
+    "test": "hardhat test --config hardhat.config.cjs"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-ethers": "^3.0.8",

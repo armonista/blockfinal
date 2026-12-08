@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "workspaces": [
+    "apps/landing",
     "apps/researcher",
     "apps/patient",
     "apps/hospital",
@@ -13,7 +14,8 @@
   ],
   "scripts": {
     "install:all": "npm install",
-    "dev": "concurrently -n API,RESEARCHER,PATIENT,HOSPITAL,ADMIN -c auto \"npm run dev -w server\" \"npm run dev -w apps/researcher\" \"npm run dev -w apps/patient\" \"npm run dev -w apps/hospital\" \"npm run dev -w apps/admin\"",
+    "dev": "concurrently -n API,LANDING,RESEARCHER,PATIENT,HOSPITAL,ADMIN -c auto \"npm run dev -w server\" \"npm run dev -w apps/landing\" \"npm run dev -w apps/researcher\" \"npm run dev -w apps/patient\" \"npm run dev -w apps/hospital\" \"npm run dev -w apps/admin\"",
+    "dev:landing": "npm run dev -w apps/landing",
     "dev:api": "npm run dev -w server",
     "dev:researcher": "npm run dev -w apps/researcher",
     "dev:patient": "npm run dev -w apps/patient",
@@ -29,6 +31,7 @@
     "db:init": "npm run db:init -w server",
     "db:status": "npm run db:status -w server",
     "db:backup": "npm run db:backup -w server",
+    "db:reset-demo": "npm run db:reset-demo -w server",
     "regression:static": "node scripts/regression-static.mjs",
     "regression:api": "node scripts/regression-api.mjs"
   },

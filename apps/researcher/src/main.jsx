@@ -19,6 +19,8 @@ import {
   IconScience,
   IconVisibilityOff,
 } from '../../shared/Icons.jsx';
+import PasswordInput from '../../shared/PasswordInput.jsx';
+import PasswordResetFlow from '../../shared/PasswordResetFlow.jsx';
 import './styles.css';
 
 const API = import.meta.env.VITE_API_URL || '';
@@ -91,8 +93,12 @@ function eligibilityPillClass(status) {
 }
 
 function App() {
+  const initialResetToken =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('resetToken') || '' : '';
   const [token, setToken] = useState(localStorage.getItem('bm-research-token') || '');
   const [user, setUser] = useState(null);
+  const [authView, setAuthView] = useState(initialResetToken ? 'reset' : 'login');
+  const [resetToken, setResetToken] = useState(initialResetToken);
   const [email, setEmail] = useState('researcher@aarogyan.local');
   const [password, setPassword] = useState('Research@123');
   const [trials, setTrials] = useState([]);
@@ -476,7 +482,23 @@ function App() {
     }
   }
 
-  if (!token || !user) {
+  function returnToSignIn() {
+    setAuthView('login');
+    setResetToken('');
+    setMessage('');
+    if (typeof window !== 'undefined' && window.location.search.includes('resetToken=')) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }
+
+  if (!token || !user || authView === 'reset') {
+    const authHeadline =
+      authView === 'forgot'
+        ? 'Reset Researcher Password'
+        : authView === 'reset'
+        ? 'Set New Researcher Password'
+        : 'Researcher Portal Sign-In';
+
     return (
       <div className="cyber-shell">
         <div className="ambient-glows" aria-hidden="true">
@@ -503,60 +525,94 @@ function App() {
         </header>
 
         <main className="auth-stage">
-          <form className="auth-card" onSubmit={login}>
+          <div className="auth-card">
             <div className="card-header card-header--divided">
               <div>
                 <span className="eyebrow-mono">PORTAL_03 // RESEARCHER</span>
-                <h1 className="headline-md">Researcher Portal Sign-In</h1>
+                <h1 className="headline-md">{authHeadline}</h1>
               </div>
               <div className="brand-mark">
                 <IconScience size={20} />
               </div>
             </div>
 
-            <p className="body-muted">
-              Authenticated research organizations can author versioned eligibility criteria and receive anonymous
-              matches without raw patient records.
-            </p>
+            {authView !== 'login' ? (
+              <PasswordResetFlow
+                apiBase={API}
+                mode="user"
+                view={authView}
+                resetToken={resetToken}
+                buttonClass="btn--lime"
+                initialEmail={email}
+                portalLabel="Researcher Portal"
+                onBackToLogin={returnToSignIn}
+                onSwitchToForgot={() => {
+                  setResetToken('');
+                  setAuthView('forgot');
+                  if (typeof window !== 'undefined' && window.location.search.includes('resetToken=')) {
+                    window.history.replaceState({}, '', window.location.pathname);
+                  }
+                }}
+              />
+            ) : (
+              <form className="form-stack" onSubmit={login}>
+                <p className="body-muted">
+                  Authenticated research organizations can author versioned eligibility criteria and receive anonymous
+                  matches without raw patient records.
+                </p>
 
-            <div className="form-stack">
-              <label className="field-group">
-                <span className="field-label">Investigator Email</span>
-                <input
-                  className="input-control input-control--mono"
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </label>
+                <div className="form-stack">
+                  <label className="field-group">
+                    <span className="field-label">Investigator Email</span>
+                    <input
+                      className="input-control input-control--mono"
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                  </label>
 
-              <label className="field-group">
-                <span className="field-label">Password</span>
-                <input
-                  className="input-control input-control--mono"
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </label>
-            </div>
+                  <PasswordInput
+                    label="Password"
+                    className="input-control input-control--mono"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    toggleLabelShow="Show investigator password"
+                    toggleLabelHide="Hide investigator password"
+                  />
+                </div>
 
-            {message && (
-              <div
-                className={`callout-banner callout-banner--${messageTone === 'error' ? 'error' : 'lime'}`}
-                role="alert"
-              >
-                <IconInfo size={16} />
-                <span>{message}</span>
-              </div>
+                <div className="auth-link-row">
+                  <button
+                    type="button"
+                    className="btn-link"
+                    onClick={() => {
+                      setMessage('');
+                      setAuthView('forgot');
+                    }}
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+
+                {message && (
+                  <div
+                    className={`callout-banner callout-banner--${messageTone === 'error' ? 'error' : 'lime'}`}
+                    role="alert"
+                  >
+                    <IconInfo size={16} />
+                    <span>{message}</span>
+                  </div>
+                )}
+
+                <button type="submit" className="btn btn--lime btn--lg btn--full" disabled={signingIn}>
+                  {signingIn ? 'Authenticating…' : 'Sign In to Researcher Portal'}
+                </button>
+              </form>
             )}
-
-            <button type="submit" className="btn btn--lime btn--lg btn--full" disabled={signingIn}>
-              {signingIn ? 'Authenticating…' : 'Sign In to Researcher Portal'}
-            </button>
-          </form>
+          </div>
         </main>
       </div>
     );
